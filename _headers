@@ -1,0 +1,4 @@
+# Cloudflare Pages 响应头：所有资源 no-cache（每次请求向源站 revalidate，
+# ETag 命中返回 304，既快又保证代码更新后用户端刷新即见最新版本）
+/*
+  Cache-Control: no-cache

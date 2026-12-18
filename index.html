@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三国杀 · 军争篇（160张牌堆）</title>
+<script src="js/peerjs.min.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ===================== 选场界面 ===================== -->
+<div id="screen-mode" class="screen">
+  <div class="mode-head">
+    <h1>三 国 杀</h1>
+    <div class="mode-sub">军争牌堆 160 张 · 单挑 / 排位 / 身份场 · 对战 AI</div>
+    <div class="mode-head-btns">
+      <button id="btn-rules-mode">📖 规则说明</button>
+      <button id="btn-train">🤖 AI 自训练</button>
+      <button id="btn-online">🌐 多人联机</button>
+    </div>
+  </div>
+  <div id="mode-cards"></div>
+</div>
+
+<!-- ===================== 联机大厅 ===================== -->
+<div id="screen-lobby" class="screen hidden">
+  <div class="mode-head">
+    <h1>多 人 联 机</h1>
+    <div class="mode-sub">P2P 直连 · 房主创建房间，成员凭房间号加入</div>
+    <div class="mode-head-btns">
+      <button id="btn-lobby-back">返回选场</button>
+    </div>
+  </div>
+  <div class="lobby-box">
+    <div class="lobby-row">
+      <label for="lobby-name">昵称</label>
+      <input id="lobby-name" maxlength="8" placeholder="无名玩家">
+    </div>
+    <div class="lobby-row">
+      <button id="btn-create-room" class="btn-primary">🏠 创建房间</button>
+    </div>
+    <div class="lobby-sep"></div>
+    <div class="lobby-row">
+      <input id="join-room-id" maxlength="8" placeholder="房间号（4-8 位数字）">
+      <button id="btn-join-room">加入房间</button>
+    </div>
+    <div id="lobby-status" class="lobby-status"></div>
+  </div>
+</div>
+
+<!-- ===================== 联机房间 ===================== -->
+<div id="screen-room" class="screen hidden">
+  <div class="mode-head">
+    <h1 id="room-title">房间</h1>
+    <div class="mode-sub">把房间号告诉朋友，输入房间号即可加入；座次按加入顺序（身份场随机落座，主公固定 1 号位）</div>
+    <div class="mode-head-btns">
+      <button id="btn-room-leave">退出房间</button>
+    </div>
+  </div>
+  <div class="lobby-box">
+    <div id="room-members" class="room-members"></div>
+    <div id="room-mode-sel" class="room-mode-sel"></div>
+    <div id="room-waiting" class="room-waiting hidden"></div>
+    <div class="lobby-row">
+      <button id="btn-room-start" class="btn-primary">开始对局</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 游戏界面 ===================== -->
+<div id="screen-game" class="screen hidden">
+  <div id="topbar">
+    <span id="tb-mode"></span>
+    <span id="tb-deck"></span>
+    <span id="tb-turn"></span>
+    <span class="tb-btns">
+      <button id="btn-rules">规则</button>
+      <button id="btn-restart">重开</button>
+    </span>
+  </div>
+
+  <div id="board-wrap">
+    <div id="board"></div>
+    <div id="log-panel"><div id="log-list"></div></div>
+  </div>
+
+  <div id="confirm-bar" class="hidden">
+    <button id="btn-confirm" class="btn-primary">确认使用</button>
+    <button id="btn-cancel">取消</button>
+  </div>
+
+  <div id="self-panel">
+    <div id="self-left">
+      <div id="self-identity"></div>
+      <div id="self-hp"></div>
+      <div id="self-eq"></div>
+      <div id="self-judge"></div>
+    </div>
+    <div id="hand-area"></div>
+    <div id="self-btns">
+      <button id="btn-shemao" class="hidden">丈八蛇矛</button>
+      <button id="btn-end">结束出牌阶段</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 覆盖层 ===================== -->
+<div id="rules-root" class="overlay hidden"></div>
+<div id="gameover-root" class="overlay hidden"></div>
+<div id="modal-root" class="overlay hidden"></div>
+
+<script src="js/cards.js"></script>
+<script src="js/modes.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/net.js"></script>
+<script src="js/training.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

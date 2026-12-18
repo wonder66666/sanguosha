@@ -1,0 +1,150 @@
+'use strict';
+/* =====================================================================
+ * 入口：模式选择界面 / 全局事件接线
+ * 依赖（按加载顺序）：cards.js → modes.js → rules.js → engine.js → ai.js → ui.js
+ * ===================================================================== */
+
+let lastModeKey = null;
+let lastIdentity = 'random';
+
+/* ------------------------- 选场界面 ------------------------- */
+function renderModeSelect() {
+  const wrap = document.getElementById('mode-cards');
+  wrap.innerHTML = '';
+  Object.values(MODES).forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'mode-card';
+    card.innerHTML = `
+      <div class="mode-name">${m.name}</div>
+      <div class="mode-tagline">${m.tagline}</div>
+      <div class="mode-desc">${m.desc}</div>
+      <div class="mode-brief">${m.identityBrief}</div>
+      <button class="mode-start">进入对局</button>`;
+    card.querySelector('.mode-start').addEventListener('click', () => enterMode(m.key));
+    wrap.appendChild(card);
+  });
+}
+
+/* 进入模式：身份场先选身份（含随机），其余直接开局 */
+async function enterMode(modeKey) {
+  /* 守卫上移：身份场先弹身份选择窗再调 startGame，拦截需在此处才能直接拒绝 */
+  if (window.TRAIN && TRAIN.running) { alert('AI 正在自训练中，请等待训练完成后再开始对局。'); return; }
+  const mode = MODES[modeKey];
+  let identity = 'random';
+  if (mode.kind === 'identity') {
+    const r = await showModal({
+      title: `【${mode.name}】`,
+      prompt: '请选择你的身份（主公固定 1 号位先手并亮明身份，其余玩家身份暗置、随机落座）：',
+      buttons: CHOOSABLE.map(c => ({
+        label: c.name,
+        value: c.key,
+        primary: c.key === 'random',
+      })),
+    });
+    if (!r) return;
+    identity = r;
+  }
+  startGame(modeKey, identity);
+}
+
+/* ------------------------- 开局 ------------------------- */
+function startGame(modeKey, identity) {
+  /* 训练中禁止开新对局：避免冻结/重置训练局与权重进化过程 */
+  if (window.TRAIN && TRAIN.running) { alert('AI 正在自训练中，请等待训练完成后再开始对局。'); return; }
+  G.frozen = true;   /* 若有旧局在跑，先冻结其日志与决策（newGame 会解除） */
+  const rb = document.getElementById('btn-restart');
+  if (rb) rb.disabled = false;   /* 恢复重开按钮（终局面板曾禁用它） */
+  lastModeKey = modeKey;
+  lastIdentity = identity;
+  document.getElementById('screen-mode').classList.add('hidden');
+  document.getElementById('screen-game').classList.remove('hidden');
+
+  /* 清理上一局的 UI 状态（center-info 内的元素由 buildBoard 动态创建，首局时可能尚不存在） */
+  document.getElementById('log-list').innerHTML = '';
+  const pb = document.getElementById('phase-banner');
+  if (pb) pb.textContent = '';
+  const jd = document.getElementById('judge-display');
+  if (jd) jd.innerHTML = '';
+  UIState.busy = false;
+  UIState.human = null;
+  UIState.endResolve = null;
+  resetSelection();
+  closeModal();
+
+  newGame(modeKey, identity);  /* 引擎创建玩家后自动设置 UIState.human */
+  buildBoard();
+}
+
+/* 终局面板按钮（由 ui.js 的 showGameOverOverlay 调用） */
+function restartSameMode() {
+  if (window.Net && Net.joined && Net.inGame) { Net.startNetGame(); return; }   /* 联机：重新分座开局 */
+  if (lastModeKey) startGame(lastModeKey, lastIdentity);
+  else backToModeSelect();
+}
+function backToModeSelect() {
+  if (window.Net && Net.joined) { Net.backToRoom(); return; }   /* 联机：回房间而非选场 */
+  G.frozen = true;   /* 冻结仍在运行的旧局异步流程 */
+  const rb = document.getElementById('btn-restart');
+  if (rb) rb.disabled = false;   /* 恢复重开按钮 */
+  document.getElementById('screen-game').classList.add('hidden');
+  document.getElementById('screen-mode').classList.remove('hidden');
+}
+
+/* ------------------------- 事件接线 ------------------------- */
+function init() {
+  document.getElementById('btn-confirm').addEventListener('click', confirmPlay);
+  document.getElementById('btn-cancel').addEventListener('click', () => {
+    resetSelection();
+    updateAll();
+  });
+  document.getElementById('btn-end').addEventListener('click', endPlayPhase);
+  document.getElementById('btn-shemao').addEventListener('click', startSheMao);
+  document.getElementById('btn-rules').addEventListener('click', openRules);
+  document.getElementById('btn-rules-mode').addEventListener('click', openRules);
+  const tb = document.getElementById('btn-train');
+  if (tb && window.TRAIN) {
+    tb.addEventListener('click', async () => {
+      const r = await showModal({
+        title: '🤖 AI 自训练',
+        prompt: 'AI 对 AI 快速自博弈进化调参（不渲染）：胜局保留参数、败局回退基准并扰动；多轮训练时每轮结束自动总结经验并自适应优化步长。训练期间请保持本页面在前台（后台会被浏览器节流拖慢）且勿开始新对局，进度显示在按钮上，结束后弹窗报告。',
+        buttons: [
+          { label: '单挑 100局×10轮', value: { mode: 'duel', rounds: 10, games: 100 }, primary: true },
+          { label: '五人场 100 局', value: { mode: 'five', rounds: 1, games: 100 } },
+          { label: '五人场 10 局', value: { mode: 'five', rounds: 1, games: 10 } },
+        ],
+      });
+      if (r) TRAIN.runCampaign(r.rounds, r.games, r.mode);
+    });
+  }
+  document.getElementById('btn-online').addEventListener('click', () => { if (window.Net) Net.openLobby(); });
+  document.getElementById('btn-restart').addEventListener('click', async () => {
+    if (window.Net && Net.clientMode && Net.inGame) {
+      const r = await showModal({
+        title: '退出联机对局',
+        prompt: '联机对局由房主控制。确定退出并离开房间吗？',
+        buttons: [
+          { label: '退出房间', value: true, primary: true },
+          { label: '继续对局', value: null },
+        ],
+      });
+      if (r) Net.leaveRoom();
+      return;
+    }
+    const r = await showModal({
+      title: '重开对局',
+      prompt: '返回选场界面？当前对局进度将丢失。',
+      buttons: [
+        { label: '返回选场', value: true, primary: true },
+        { label: '继续对局', value: null },
+      ],
+    });
+    if (r) backToModeSelect();
+  });
+  renderModeSelect();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
