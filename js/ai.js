@@ -15,6 +15,7 @@ const AI = {
     duelShaFight: 0.85,                 /* 决斗每轮出杀意愿（可放弃留牌；对手为主公时上浮） */
     guanshiMin: 3,                      /* 贯石斧发动最低手牌数 */
     shandianProb: 0.4, jiedaoProb: 0.6,
+    zhuqueProb: 0.75,                   /* 朱雀羽扇发动意愿（目标有藤甲时必定发动） */
     zhuPress: 6,                        /* 主公压制基础分（先手立威） */
     probe: 4,                           /* 对中立目标的试探攻击分 */
     discardDefBoost: 8,                 /* 血量危急时防御牌保留加成 */
@@ -292,6 +293,10 @@ const AI = {
         return !isAlly(p, ctx.target) && p.hand.length >= W.guanshiMin && p.hand.filter(c => c.cat !== 'equip').length >= 2;
       case 'hanbing':
         return ctx.target && !isAlly(p, ctx.target) && ctx.target.hp >= 3;
+      case 'zhuque':
+        /* 目标有藤甲时普通杀无效——火焰化价值极高必发动；其余按权重 */
+        if (ctx.target && hasArmor(ctx.target, '藤甲')) return true;
+        return Math.random() < W.zhuqueProb;
       default: return false;
     }
   },
@@ -401,7 +406,7 @@ const AI = {
     const list = [];
     for (const z of ctx.zones) {
       if (z === 'hand') owner.hand.forEach(c => list.push(c));
-      else if (z === 'weapon' && owner.equips.weapon) list.push(owner.equips.weapon);
+      else if (z === 'weapon' && owner.equips.weapon && !(ctx.exclude || []).includes(owner.equips.weapon)) list.push(owner.equips.weapon);
       else if (z === 'armor' && owner.equips.armor) list.push(owner.equips.armor);
       else if (z === 'horses') {
         if (owner.equips.horseP) list.push(owner.equips.horseP);

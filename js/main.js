@@ -98,6 +98,15 @@ function init() {
     updateAll();
   });
   document.getElementById('btn-end').addEventListener('click', endPlayPhase);
+  document.getElementById('btn-sorthand').addEventListener('click', () => {
+    const p = UIState.human;
+    if (!p) return;
+    if (window.Net && Net.clientMode && Net.inGame && Net.hostConn && Net.hostConn.open) {
+      Net.hostConn.send({ t: 'sortHand' });   /* 远程成员：请求 host 排序后快照同步回本端 */
+      return;
+    }
+    sortHandCards(p);
+  });
   document.getElementById('btn-shemao').addEventListener('click', startSheMao);
   document.getElementById('btn-rules').addEventListener('click', openRules);
   document.getElementById('btn-rules-mode').addEventListener('click', openRules);

@@ -486,11 +486,21 @@ async function useSha(user, card, targets, opts = {}) {
   const weapon = user.equips.weapon;
   const ignoreArmor = !!(weapon && weapon.name === '青釭剑');
   let nature = card.nature;
-  if (nature === 'normal' && weapon && weapon.name === '朱雀羽扇') nature = 'fire';
   const isBlack = suitColor(card) === 'black';
 
   for (const t of ccwSort(user, targets)) {
     if (!t.alive || G.over) continue;
+    if (nature === 'normal' && weapon && weapon.name === '朱雀羽扇') {
+      /* 朱雀羽扇：杀指定目标后询问使用者是否改为火焰伤害（对方知情后再决定是否出闪） */
+      const use = await Bridge.askBool(user, {
+        type: 'zhuque', target: t,
+        prompt: `【朱雀羽扇】：是否将对 ${pName(t)} 的【杀】改为火焰伤害？`,
+      });
+      if (use) {
+        nature = 'fire';
+        log(`${pName(user)} 发动【朱雀羽扇】，将【杀】改为火焰伤害。`, 'weapon');
+      }
+    }
     if (!ignoreArmor && isBlack && hasArmor(t, '仁王盾')) {
       log(`${pName(t)} 的【仁王盾】使黑色【杀】无效。`, 'armor');
       continue;
@@ -499,7 +509,7 @@ async function useSha(user, card, targets, opts = {}) {
       log(`${pName(t)} 的【藤甲】使普通【杀】无效。`, 'armor');
       continue;
     }
-    let dodged = await askDodge(t, { ignoreArmor, user });   /* true = 目标已用【闪】/八卦阵闪避 */
+    let dodged = await askDodge(t, { ignoreArmor, user, nature });   /* true = 目标已用【闪】/八卦阵闪避 */
 
     if (dodged && weapon && weapon.name === '贯石斧') {
       const use = await Bridge.askBool(user, {
@@ -509,7 +519,8 @@ async function useSha(user, card, targets, opts = {}) {
       if (use) {
         const cost = await Bridge.chooseCardsFromRegions(user, {
           type: 'discard2', need: 2, zones: ['hand', 'weapon', 'armor', 'horses'],
-          prompt: '请选择两张牌弃置（贯石斧强制命中）',
+          exclude: [weapon],   /* 贯石斧不能弃置自身 */
+          prompt: '请选择两张牌弃置（贯石斧强制命中，不能弃贯石斧自身）',
         });
         if (cost && cost.length === 2) {
           cost.forEach(c => { removeCard(user, c); toDiscard(c, '贯石斧', user); });
@@ -592,7 +603,7 @@ async function askDodge(t, ctx) {
   if (hasArmor(t, '八卦阵') && !ctx.ignoreArmor) {
     const use = await Bridge.askBool(t, {
       type: 'bagua', user: ctx.user,
-      prompt: `${ctx.user ? pName(ctx.user) : ''}对你使用【杀】，是否发动【八卦阵】进行判定？`,
+      prompt: `${ctx.user ? pName(ctx.user) : ''}对你使用${ctx.nature === 'fire' ? '火焰' : ''}【杀】，是否发动【八卦阵】进行判定？`,
     });
     if (use) {
       const r = await judgeCard(t, '八卦阵');
@@ -608,11 +619,11 @@ async function askDodge(t, ctx) {
     if (!shan) return false;
     const use = await Bridge.askBool(t, {
       type: 'dodge', user: ctx.user,
-      prompt: `${ctx.user ? pName(ctx.user) : ''}对你使用【杀】，是否使用【闪】？（当前 ${t.hand.filter(c => c.name === '闪').length} 张）`,
+      prompt: `${ctx.user ? pName(ctx.user) : ''}对你使用${ctx.nature === 'fire' ? '火焰' : ''}【杀】，是否使用【闪】？（当前 ${t.hand.filter(c => c.name === '闪').length} 张）`,
     });
     if (!use) return false;
     removeCard(t, shan); toDiscard(shan, '打出', t);
-    log(`${pName(t)} 使用【闪】抵消了【杀】。`, 'dodge');
+    log(`${pName(t)} 使用 ${cardLabel(shan)} 抵消了【杀】。`, 'dodge');
     refresh();
     return true;
   }
@@ -759,9 +770,9 @@ async function resolveHuoGong(user, card, target) {
 /* 铁索连环：mode='use'（targets）或 'recast' */
 async function resolveTieSuo(user, card, mode, targets) {
   if (mode === 'recast') {
-    removeCard(user, card); toDiscard(card);
+    removeCard(user, card); toDiscard(card, '重铸', user);
     log(`${pName(user)} 重铸【铁索连环】，摸一张牌。`);
-    drawFor(user, 1);
+    drawFor(user, 1, true);   /* 摸牌日志已含在重铸文案中，silent 避免重复 */
     return;
   }
   /* 使用（横置/重置）结算后，此牌同样正常进入弃牌堆 */
@@ -946,8 +957,22 @@ async function resolveJudgmentZone(p) {
     /* 官方规则：即将判定时才可打出无懈可击抵消这一张延时锦囊牌，
      * 被抵消则该牌直接置入弃牌堆、判定不进行（无判定牌、无效果） */
     if (await askWuxie({ user: j._by || p, trick: j, target: p })) {
-      toDiscard(j, '无懈抵消', p);
-      log(`【${j.name}】的判定被抵消，置入弃牌堆。`, 'wuxie');
+      if (j.name === '闪电') {
+        /* 项目裁定：闪电被无懈抵消后不弃置，转移至下家判定区继续流转 */
+        log(`【闪电】的判定被抵消，移至下家判定区。`, 'wuxie');
+        const n = G.players.length;
+        let t = G.players[(p.idx + 1) % n];
+        for (let i = 0; i < n && !t.alive; i++) t = G.players[(t.idx + 1) % n];
+        if (t.alive && !t.judgments.some(x => x.name === '闪电')) {
+          t.judgments.push(j);
+        } else {
+          toDiscard(j, '无懈抵消', p);
+          log(`下家判定区已有【闪电】或无法放置，【闪电】置入弃牌堆。`);
+        }
+      } else {
+        toDiscard(j, '无懈抵消', p);
+        log(`【${j.name}】的判定被抵消，置入弃牌堆。`, 'wuxie');
+      }
       refresh();
       continue;
     }
@@ -1073,6 +1098,7 @@ async function gameLoop() {
 
 /* ------------------------- 开局 ------------------------- */
 function newGame(modeKey, humanIdentity, netSeats) {
+  clearDiscardLog();   /* 新局开始：清空上一局右侧弃牌记录区 */
   G.frozen = false;   /* 新局开始，解除冻结 */
   const mode = MODES[modeKey];
   G.mode = mode;   /* 单机/联机 host 均依赖全局模式引用（渲染与 AI 决策） */

@@ -640,6 +640,7 @@ const Bridge = {
       bagua: { title: '是否发动【八卦阵】判定？', yes: '发动判定', no: '不发动' },
       guanshifu: { title: '【贯石斧】', yes: '弃两张牌，强制命中', no: '放弃' },
       hanbing: { title: '【寒冰剑】', yes: '防止伤害，改为弃置其两张牌', no: '正常造成伤害' },
+      zhuque: { title: '【朱雀羽扇】', yes: '改为火焰伤害', no: '保持普通伤害' },
     };
     const l = labels[ctx.type] || { title: ctx.prompt, yes: '确认', no: '取消' };
     const r = await showModal({
@@ -762,7 +763,7 @@ const Bridge = {
       const zones = ctx.zones || [];
       if (zones.includes('hand') && owner.hand.length)
         owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p, label: '手牌' }));
-      if (zones.includes('weapon') && owner.equips.weapon) items.push({ card: owner.equips.weapon, label: '武器' });
+      if (zones.includes('weapon') && owner.equips.weapon && !(ctx.exclude || []).includes(owner.equips.weapon)) items.push({ card: owner.equips.weapon, label: '武器' });
       if (zones.includes('armor') && owner.equips.armor) items.push({ card: owner.equips.armor, label: '防具' });
       if (zones.includes('horses')) {
         if (owner.equips.horseP) items.push({ card: owner.equips.horseP, label: '+1坐骑' });
@@ -785,7 +786,7 @@ const Bridge = {
     const zones = ctx.zones || [];
     if (zones.includes('hand') && owner.hand.length)
       owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p, label: owner !== p ? '手牌' : '手牌' }));
-    if (zones.includes('weapon') && owner.equips.weapon) items.push({ card: owner.equips.weapon, label: '武器' });
+    if (zones.includes('weapon') && owner.equips.weapon && !(ctx.exclude || []).includes(owner.equips.weapon)) items.push({ card: owner.equips.weapon, label: '武器' });
     if (zones.includes('armor') && owner.equips.armor) items.push({ card: owner.equips.armor, label: '防具' });
     if (zones.includes('horses')) {
       if (owner.equips.horseP) items.push({ card: owner.equips.horseP, label: '+1坐骑' });
@@ -1033,6 +1034,28 @@ function showGameOverOverlay() {
 }
 
 /* ==================== 手牌区：单行展示 + 横向拖动/滚轮滚动 ==================== */
+/* 整理手牌：按 杀/雷杀/火杀/闪/酒/桃/普通锦囊/延时锦囊/武器/防具/-1马/+1马 稳定排序 */
+function handSortKey(c) {
+  if (c.name === '杀') return c.nature === 'thunder' ? 2 : (c.nature === 'fire' ? 3 : 1);
+  if (c.name === '闪') return 4;
+  if (c.name === '酒') return 5;
+  if (c.name === '桃') return 6;
+  if (c.cat === 'trick') return 7;
+  if (c.cat === 'delayed') return 8;
+  if (c.cat === 'equip') {
+    if (c.equipSub === 'weapon') return 9;
+    if (c.equipSub === 'armor') return 10;
+    if (c.equipSub === 'horseM') return 11;
+    if (c.equipSub === 'horseP') return 12;
+  }
+  return 13;
+}
+function sortHandCards(p) {
+  if (!p || !p.hand) return;
+  p.hand.sort((a, b) => handSortKey(a) - handSortKey(b));   /* Array.sort 稳定：同类别保持原顺序 */
+  refresh();
+  if (window.Net && Net.hosting && Net.inGame) Net.scheduleSnap();   /* 联机：手牌顺序同步给远程玩家 */
+}
 (function enableHandDrag() {
   const hand = document.getElementById('hand-area');
   if (!hand) return;

@@ -173,6 +173,10 @@ const Net = {
       this.onAns(msg.qid, msg.value);
     } else if (msg.t === 'leave') {
       if (conn._memberId) this.onHostConnClose(conn);
+    } else if (msg.t === 'sortHand') {
+      /* 远程成员请求整理手牌：host 代为排序并快照同步回本端 */
+      const p = G.players && G.players.find(q => q.memberId === conn._memberId);
+      if (p && p.remote) sortHandCards(p);
     }
   },
   onAns(qid, value) {
