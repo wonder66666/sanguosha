@@ -12,6 +12,7 @@ const AI = {
     saveAlly: 0.85, neiSaveZhu: 0.5,
     aoeFoesMin: 2, aoeMargin: 1,        /* AOE 门槛：非友数 ≥ min 且 非友-友 ≥ margin */
     duelHandMax: 2,                     /* 决斗目标手牌数上限 */
+    duelShaFight: 0.85,                 /* 决斗每轮出杀意愿（可放弃留牌；对手为主公时上浮） */
     guanshiMin: 3,                      /* 贯石斧发动最低手牌数 */
     shandianProb: 0.4, jiedaoProb: 0.6,
     zhuPress: 6,                        /* 主公压制基础分（先手立威） */
@@ -344,10 +345,16 @@ const AI = {
   },
 
   async askPlayOutSha(p, ctx) {
+    const W = this.W;
     const sha = pickShaInHand(p);
     if (!sha) return false;
     if (ctx.type === 'jiedao') return !isAlly(p, ctx.target);
-    if (ctx.type === 'duel') return !isAlly(p, ctx.other) || ctx.other.identity === 'zhu';
+    if (ctx.type === 'duel') {
+      /* 决斗不强制出杀：按权重权衡是否继续（放弃则受 1 点伤害，保留手牌） */
+      if (isAlly(p, ctx.other) && ctx.other.identity !== 'zhu') return false;
+      const w = Math.min(1, W.duelShaFight + (ctx.other.identity === 'zhu' ? 0.2 : 0));
+      return Math.random() < w;
+    }
     if (ctx.type === 'aoe') return true;
     return true;
   },
