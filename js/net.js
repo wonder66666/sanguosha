@@ -291,8 +291,11 @@ const Net = {
       name: m.name, memberId: m.host ? null : m.id, remote: !m.host, identity: ids[i],
     }));
     this.showScreen('screen-game');
+    wuguHide();   /* 清理上一局可能残留的亮牌区 */
+    clearDiscardLog();   /* 清空弃牌记录区 */
     document.getElementById('log-list').innerHTML = '';
     const jd = document.getElementById('judge-display'); if (jd) jd.innerHTML = '';
+    const jp = document.getElementById('judge-panel'); if (jp) { jp.classList.add('hidden'); jp.innerHTML = ''; }   /* 清理右侧判定牌面板 */
     const pb = document.getElementById('phase-banner'); if (pb) pb.textContent = '';
     UIState.busy = false; UIState.human = null; UIState.endResolve = null;
     resetSelection(); closeModal();
@@ -344,6 +347,18 @@ const Net = {
     }, 30);
   },
   pushLog(msg, cls) { this.sendAll({ t: 'log', msg, cls }); },
+  pushWuGu(action, pool, picks) {
+    /* 五谷丰登亮牌区广播：client 复用同一渲染（pool 为 cardNetDef 序列化） */
+    this.sendAll({
+      t: 'wugu', action,
+      pool: pool ? pool.map(cardNetDef) : undefined,
+      picks: picks || [],
+    });
+  },
+  pushDiscard(card, tag, by) {
+    /* 弃牌/判定记录广播：byName 用中立名字（不带本地视角「（你）」后缀） */
+    this.sendAll({ t: 'discard', card: cardNetDef(card), tag: tag || null, byName: by ? by.name : null });
+  },
   broadcastGameOver() {
     this.sendAll({
       t: 'gameover',
@@ -474,7 +489,20 @@ const Net = {
       case 'log': if (this.inGame && !G.frozen) Bridge.appendLog(String(msg.msg).replace(/（你）/g, ''), msg.cls); break;
       case 'ask': this.handleAsk(msg); break;
       case 'toast': toastMsg(msg.text); break;
-      case 'close-modal': closeModal(); break;
+      case 'close-modal':
+        closeModal();
+        /* host 侧超时放弃时同步撤销亮牌区点选态 */
+        if (this._poolWait) { this._poolWait = null; renderWuguBoard(); }
+        break;
+      case 'wugu':
+        if (msg.action === 'show') wuguShow(msg.pool || [], msg.picks || []);
+        else if (msg.action === 'update') wuguUpdate(msg.picks || []);
+        else wuguHide();
+        break;
+      case 'discard':
+        /* host 广播的弃牌/判定记录（card 为 cardNetDef，可直接渲染） */
+        appendDiscardLog(msg.card, msg.tag, msg.byName || null);
+        break;
       case 'gameover': this.onGameOver(msg); break;
       case 'back-room': this.backToRoomLocal(); break;
       case 'room-closed': alert('房主已解散房间。'); this.leaveRoom(); break;
@@ -499,8 +527,11 @@ const Net = {
     UIState.busy = false; UIState.human = null; UIState.endResolve = null;
     const gr = document.getElementById('gameover-root'); if (gr) gr.classList.add('hidden');
     const rb = document.getElementById('btn-restart'); if (rb) rb.disabled = false;   /* 终局面板会禁用重开，新局必须恢复，否则 client 第二局无法退出 */
+    wuguHide();   /* 清理上一局可能残留的亮牌区 */
+    clearDiscardLog();   /* 清空弃牌记录区 */
     document.getElementById('log-list').innerHTML = '';
     const jd = document.getElementById('judge-display'); if (jd) jd.innerHTML = '';
+    const jp2 = document.getElementById('judge-panel'); if (jp2) { jp2.classList.add('hidden'); jp2.innerHTML = ''; }   /* 清理右侧判定牌面板 */
     const pb2 = document.getElementById('phase-banner'); if (pb2) pb2.textContent = '';
     this.showScreen('screen-game');
   },
@@ -679,6 +710,13 @@ const Net = {
     return Array.isArray(r) ? r.map(x => x._i) : r._i;
   },
   async uiChoosePool(msg) {
+    /* 首选中央亮牌区点选（wugu 广播已先渲染全部候选牌）；亮牌区缺失时兜底弹窗 */
+    if (wuguCtx && wuguCtx.pool.length && (msg.pool || []).every(d => wuguCtx.pool.some(c => c.uid === d.uid))) {
+      return await new Promise(resolve => {
+        this._poolWait = resolve;
+        renderWuguBoard();
+      });
+    }
     const r = await showModal({
       title: '【五谷丰登】', prompt: msg.prompt,
       cards: (msg.pool || []).map(d => ({ card: d })),
@@ -701,6 +739,8 @@ const Net = {
     this.inGame = false;
     this._boardReady = false;
     this._playQid = null;
+    wuguHide();
+    clearDiscardLog();   /* 清空弃牌记录区 */
     G.frozen = true;
     closeModal(); resetSelection();
     UIState.busy = false; UIState.human = null; UIState.endResolve = null;

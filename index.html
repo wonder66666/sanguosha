@@ -82,7 +82,13 @@
 
   <div id="board-wrap">
     <div id="board"></div>
-    <div id="log-panel"><div id="log-list"></div></div>
+    <div id="log-panel">
+        <div id="discard-log">
+          <div id="discard-log-title">弃牌记录</div>
+          <div id="discard-log-list"></div>
+        </div>
+        <div id="log-list"></div>
+      </div>
   </div>
 
   <div id="confirm-bar" class="hidden">
@@ -106,6 +112,11 @@
 </div>
 
 <!-- ===================== 覆盖层 ===================== -->
+<div id="judge-panel" class="hidden"></div>
+<div id="wugu-board" class="hidden">
+  <div id="wugu-title">【五谷丰登】亮出的牌</div>
+  <div id="wugu-cards"></div>
+</div>
 <div id="rules-root" class="overlay hidden"></div>
 <div id="gameover-root" class="overlay hidden"></div>
 <div id="modal-root" class="overlay hidden"></div>

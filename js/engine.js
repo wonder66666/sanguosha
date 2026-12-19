@@ -50,7 +50,13 @@ function drawFor(p, n, silent) {
   refresh();
   return got;
 }
-function toDiscard(card) { G.discard.push(card); }
+/* 牌进弃牌堆：同时写入右侧弃牌记录区（tag 标注来源场景），联机时广播给 client */
+function toDiscard(card, tag, by) {
+  G.discard.push(card);
+  if (G.fast || G.frozen) return;   /* 训练局/旧局中断不记录 */
+  appendDiscardLog(card, tag, by ? pName(by) : null);
+  if (window.Net && Net.hosting && Net.inGame) Net.pushDiscard(card, tag, by);
+}
 function pName(p) { return `${p.name}${p === UIState.human ? '（你）' : ''}`; }
 
 /* 玩家是否属于当前对局：旧局的异步流程在新局开始后必须静默退出 */
@@ -282,7 +288,7 @@ async function askWuxie(ctx) {
     if (!winner) break;
     const wuxieCard = winner.hand.find(c => c.name === '无懈可击');
     removeCard(winner, wuxieCard);
-    toDiscard(wuxieCard);
+    toDiscard(wuxieCard, '无懈对拼', winner);
     log(`${pName(winner)} 使用【无懈可击】${depth === 0 ? '抵消' : '反抵'}${cur.target ? `了针对 ${pName(cur.target)} 的效果` : ''}。`, 'wuxie');
     observeAction(winner, cur.target, 'wuxie');
     refresh();
@@ -330,7 +336,7 @@ async function judgeCard(p, reason) {
   reshuffleIfNeeded();
   const c = G.deck.pop();
   await Bridge.showJudge(p, c, reason);
-  toDiscard(c);
+  toDiscard(c, `判定·${reason}`, p);
   refresh();
   return c;
 }
@@ -413,11 +419,11 @@ async function killPlayer(p, source) {
   p.alive = false; p.hp = 0; p.revealed = true; p.chained = false;
   log(`${pName(p)} 阵亡！身份亮明：${IDENTITY[p.identity].name}。`, 'death');
   observeAction(source, p, 'kill');
-  [...p.hand].forEach(toDiscard); p.hand = [];
+  [...p.hand].forEach(c => toDiscard(c, '阵亡', p)); p.hand = [];
   ['weapon', 'armor', 'horseP', 'horseM'].forEach(k => {
-    if (p.equips[k]) { toDiscard(p.equips[k]); p.equips[k] = null; }
+    if (p.equips[k]) { toDiscard(p.equips[k], '阵亡', p); p.equips[k] = null; }
   });
-  p.judgments.forEach(toDiscard); p.judgments = [];
+  p.judgments.forEach(c => toDiscard(c, '阵亡', p)); p.judgments = [];
 
   if (G.mode.rewards && source && source.alive && source !== p) {
     if (p.identity === 'fan') {
@@ -425,9 +431,9 @@ async function killPlayer(p, source) {
       log(`${pName(source)} 杀死反贼，摸三张牌。`, 'reward');
     }
     if (source.identity === 'zhu' && p.identity === 'zhong') {
-      [...source.hand].forEach(toDiscard); source.hand = [];
+      [...source.hand].forEach(c => toDiscard(c, '惩罚弃牌', source)); source.hand = [];
       ['weapon', 'armor', 'horseP', 'horseM'].forEach(k => {
-        if (source.equips[k]) { toDiscard(source.equips[k]); source.equips[k] = null; }
+        if (source.equips[k]) { toDiscard(source.equips[k], '惩罚弃牌', source); source.equips[k] = null; }
       });
       log(`主公杀死忠臣，弃置所有牌。`, 'reward');
     }
@@ -506,7 +512,7 @@ async function useSha(user, card, targets, opts = {}) {
           prompt: '请选择两张牌弃置（贯石斧强制命中）',
         });
         if (cost && cost.length === 2) {
-          cost.forEach(c => { removeCard(user, c); toDiscard(c); });
+          cost.forEach(c => { removeCard(user, c); toDiscard(c, '贯石斧', user); });
           log(`${pName(user)} 发动【贯石斧】，弃置两张牌强制命中。`, 'weapon');
           dodged = false;
         }
@@ -522,7 +528,7 @@ async function useSha(user, card, targets, opts = {}) {
           if (!again) break;
           const sha2 = pickShaInHand(user);
           if (!sha2) { log(`${pName(user)} 没有可用的【杀】。`); break; }
-          removeCard(user, sha2); toDiscard(sha2);
+          removeCard(user, sha2); toDiscard(sha2, '打出', user);
           log(`${pName(user)} 追加使用 ${cardLabel(sha2)} 攻击 ${pName(t)}。`, 'weapon');
           const dodged2 = await askDodge(t, { ignoreArmor, user });
           if (!dodged2) {
@@ -554,7 +560,7 @@ async function shaHit(user, t, amount, nature, ignoreArmor) {
         prompt: `弃置 ${pName(t)} 的两张牌（寒冰剑）`,
       });
       if (picks && picks.length === 2) {
-        picks.forEach(c => { removeCard(t, c); toDiscard(c); });
+        picks.forEach(c => { removeCard(t, c); toDiscard(c, '寒冰剑', user); });
         log(`${pName(user)} 发动【寒冰剑】，弃置了 ${pName(t)} 的两张牌。`, 'weapon');
         return;
       }
@@ -574,7 +580,7 @@ async function shaHit(user, t, amount, nature, ignoreArmor) {
       prompt: `【麒麟弓】：可弃置 ${pName(t)} 的一张坐骑牌`,
     });
     if (horse && horse.length === 1) {
-      removeCard(t, horse[0]); toDiscard(horse[0]);
+      removeCard(t, horse[0]); toDiscard(horse[0], '麒麟弓', user);
       log(`${pName(user)} 发动【麒麟弓】，弃置了 ${pName(t)} 的坐骑。`, 'weapon');
     }
   }
@@ -605,7 +611,7 @@ async function askDodge(t, ctx) {
       prompt: `${ctx.user ? pName(ctx.user) : ''}对你使用【杀】，是否使用【闪】？（当前 ${t.hand.filter(c => c.name === '闪').length} 张）`,
     });
     if (!use) return false;
-    removeCard(t, shan); toDiscard(shan);
+    removeCard(t, shan); toDiscard(shan, '打出', t);
     log(`${pName(t)} 使用【闪】抵消了【杀】。`, 'dodge');
     refresh();
     return true;
@@ -640,7 +646,7 @@ async function resolveDuel(user, target) {
       await applyDamage(cur, 1, 'normal', other);
       break;
     }
-    removeCard(cur, sha); toDiscard(sha);
+    removeCard(cur, sha); toDiscard(sha, '打出', cur);
     log(`${pName(cur)} 打出 ${cardLabel(sha)} 应战。`, 'trick');
     [cur, other] = [other, cur];
   }
@@ -664,7 +670,7 @@ async function resolveAOE(user, card) {
       prompt: `【${card.name}】：请打出一张【${need}】，否则受到 1 点伤害。（你有 ${t.hand.filter(c => c.name === need).length} 张【${need}】）`,
     }) : false;
     if (use && resp) {
-      removeCard(t, resp); toDiscard(resp);
+      removeCard(t, resp); toDiscard(resp, '打出', t);
       log(`${pName(t)} 打出 ${cardLabel(resp)} 响应。`, 'trick');
     } else {
       await applyDamage(t, 1, 'normal', user);
@@ -685,7 +691,7 @@ async function resolveTaoYuan(user, card) {
   }
 }
 
-/* 五谷丰登 */
+/* 五谷丰登：中央亮牌区全员依次选牌，已选牌变灰并标注归属号位 */
 async function resolveWuGu(user, card) {
   const alive = alivePlayers();
   const pool = [];
@@ -696,10 +702,13 @@ async function resolveWuGu(user, card) {
   }
   if (!pool.length) return;
   log(`【五谷丰登】亮出：${pool.map(cardLabel).join('、')}`, 'trick');
+  const picks = [];   /* 已选标注 [{uid, seat}]，随选牌实时同步到亮牌区 */
+  Bridge.showWuGuBoard(pool.slice(), picks.slice());
+  await delay(600);
   const order = ccwFrom(user);   /* 从使用者起逆时针选牌 */
   for (const q of order) {
     if (!pool.length) break;
-    if (G.over) return;
+    if (G.over) { Bridge.hideWuGuBoard(); pool.forEach(toDiscard); return; }
     if (await askWuxie({ user, trick: card, target: q })) { log(`${pName(q)} 的选牌被抵消。`, 'wuxie'); continue; }
     const pick = await Bridge.chooseFromPool(q, {
       type: 'wugu', pool,
@@ -708,10 +717,14 @@ async function resolveWuGu(user, card) {
     if (pick) {
       pool.splice(pool.indexOf(pick), 1);
       q.hand.push(pick);
+      picks.push({ uid: pick.uid, seat: q.idx });
+      Bridge.updateWuGuBoard(picks.slice());
       log(`${pName(q)} 获得 ${cardLabel(pick)}。`, 'trick');
       refresh();
+      await delay(600);
     }
   }
+  Bridge.hideWuGuBoard();
   pool.forEach(toDiscard);
 }
 
@@ -735,7 +748,7 @@ async function resolveHuoGong(user, card, target) {
     prompt: `是否弃置一张${SUIT[shown.suit].name}手牌，对 ${pName(target)} 造成 1 点火焰伤害？（可取消）`,
   });
   if (discard) {
-    removeCard(user, discard); toDiscard(discard);
+    removeCard(user, discard); toDiscard(discard, '火攻', user);
     log(`${pName(user)} 弃置 ${cardLabel(discard)}，【火攻】命中！`, 'trick');
     await applyDamage(target, 1, 'fire', user);
   } else {
@@ -785,14 +798,10 @@ async function resolveJieDao(user, card, a, b) {
   }
 }
 
-/* 放置延时锦囊 */
+/* 放置延时锦囊：官方规则——使用置入判定区时不能被无懈响应，响应时机在即将判定时 */
 async function placeDelayed(user, card, target) {
-  if (await askWuxie({ user, trick: card, target })) {
-    toDiscard(card);
-    log(`【${card.name}】被抵消，置入弃牌堆。`, 'wuxie');
-    return;
-  }
   removeCard(user, card);
+  card._by = user;   /* 记录使用者：判定前无懈的敌友判断依据（临时标记，不参与联机序列化） */
   target.judgments.push(card);
   log(`${pName(user)} 将【${card.name}】置于 ${pName(target)} 的判定区。`, 'trick');
   refresh();
@@ -837,7 +846,7 @@ async function playCard(p, card, targets = [], extra = {}) {
         prompt: `弃置 ${pName(t)} 区域里的一张牌`,
       });
       if (pick && pick.length === 1) {
-        removeCard(t, pick[0]); toDiscard(pick[0]);
+        removeCard(t, pick[0]); toDiscard(pick[0], '过河拆桥', p);
         log(`${pName(p)} 弃置了 ${pName(t)} 的 ${cardLabel(pick[0])}。`, 'trick');
       }
       break;
@@ -934,6 +943,14 @@ async function resolveJudgmentZone(p) {
   while (p.judgments.length && p.alive && !G.over && !G.frozen) {
     const j = p.judgments.pop();  /* 后放置的先判定 */
     log(`${pName(p)} 的判定阶段：结算【${j.name}】。`, 'judge');
+    /* 官方规则：即将判定时才可打出无懈可击抵消这一张延时锦囊牌，
+     * 被抵消则该牌直接置入弃牌堆、判定不进行（无判定牌、无效果） */
+    if (await askWuxie({ user: j._by || p, trick: j, target: p })) {
+      toDiscard(j, '无懈抵消', p);
+      log(`【${j.name}】的判定被抵消，置入弃牌堆。`, 'wuxie');
+      refresh();
+      continue;
+    }
     const r = await judgeCard(p, j.name);
     if (j.name === '乐不思蜀') {
       if (suitColor(r) === 'red') log('判定为红桃，【乐不思蜀】失效。', 'judge');
@@ -953,14 +970,14 @@ async function resolveJudgmentZone(p) {
         if (t.alive && !t.judgments.some(x => x.name === '闪电')) {
           t.judgments.push(j);
         } else {
-          toDiscard(j);
+          toDiscard(j, '判定·闪电', p);
           log(`下家判定区已有【闪电】或无法放置，【闪电】置入弃牌堆。`);
         }
         refresh();
         continue;  /* 闪电不弃置，已移动 */
       }
     }
-    toDiscard(j);
+    toDiscard(j, `判定·${j.name}`, p);   /* 延时锦囊结算完成弃置，与判定牌同标签 */
     refresh();
   }
   p.skipDraw = p.skipDraw || false;
@@ -1018,7 +1035,7 @@ async function playerTurn(p) {
       prompt: `弃牌阶段：请弃置 ${need} 张手牌（手牌上限 = 当前体力 ${Math.max(0, p.hp)}）`,
     });
     if (!picks || !picks.length) break;
-    picks.forEach(c => { removeCard(p, c); toDiscard(c); });
+    picks.forEach(c => { removeCard(p, c); toDiscard(c, '弃牌阶段', p); });
     log(`${pName(p)} 弃置 ${picks.map(cardLabel).join('、')}。`, 'discard');
     refresh();
   }

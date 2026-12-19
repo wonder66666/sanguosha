@@ -13,6 +13,7 @@ const UIState = {
   targeting: null,      /* {min,max,candidates} */
   endResolve: null,     /* 出牌阶段结束回调 */
   sheMao: null,         /* 丈八蛇矛选牌中 */
+  wuguPick: null,       /* 五谷丰登亮牌区点选中 {pool, resolve} */
 };
 
 /* ============================ 模态框 ============================ */
@@ -196,6 +197,8 @@ function updateAll() {
     const targetable = UIState.targeting && UIState.targeting.candidates.includes(p) && p.alive;
     seat.classList.toggle('targetable', !!targetable);
     seat.classList.toggle('targeted', UIState.targets.includes(p));
+    /* 铁索连环：横置角色的座位框横向绕上铁索（解除时移除） */
+    seat.classList.toggle('chained', !!(p.alive && p.chained));
 
     box.querySelector('.seat-head .id-badge').outerHTML = identityBadgeHTML(p);
     box.querySelector('.seat-hp').innerHTML = `<span class="hearts">${hpHearts(p)}</span>`;
@@ -250,6 +253,8 @@ function equipChips(p) {
 function renderSelfPanel() {
   const p = UIState.human;
   if (!p) return;
+  const sp = document.getElementById('self-panel');
+  if (sp) sp.classList.toggle('chained', !!(p.alive && p.chained));   /* 铁索环绕自身面板 */
   const id = IDENTITY[p.identity];
   document.getElementById('self-identity').innerHTML =
     `<span class="id-badge big" style="border-color:${id.color};color:${id.color}">${id.name}</span>
@@ -598,14 +603,18 @@ const Bridge = {
   async showJudge(p, card, reason) {
     if (G.frozen || G.fast || stalePlayer(p)) return;
     const j = document.getElementById('judge-display');
-    if (!j) return;
-    clearTimeout(j._timer);
-    j.innerHTML = `<div class="judge-wrap">
+    if (j) { clearTimeout(j._timer); j.innerHTML = ''; }   /* 与中央读条/提示互斥：清除中央残留 */
+    /* 判定牌展示在屏幕右侧固定面板 */
+    const panel = document.getElementById('judge-panel');
+    if (!panel) return;
+    panel.classList.remove('hidden');
+    panel.innerHTML = `<div class="judge-wrap">
       <div class="judge-title">${pName(p)} 为【${reason}】进行判定</div>
       ${makeCardEl(card).outerHTML}
     </div>`;
     await delay(1400);
-    j.innerHTML = '';
+    panel.classList.add('hidden');
+    panel.innerHTML = '';
   },
 
   showGameOver() {
@@ -806,6 +815,14 @@ const Bridge = {
       const uid = await Net.askRemote(p, { kind: 'pool', prompt: ctx.prompt, pool: ctx.pool.map(cardNetDef) });
       return uid != null ? ctx.pool.find(c => c.uid === uid) || null : null;
     }
+    /* 本地人类：中央亮牌区直接点选（亮牌区已由 resolveWuGu 先行亮出全部候选牌） */
+    if (wuguCtx && wuguCtx.pool.length && ctx.pool.every(c => wuguCtx.pool.includes(c))) {
+      return await new Promise(resolve => {
+        UIState.wuguPick = { pool: ctx.pool, resolve };
+        renderWuguBoard();
+      });
+    }
+    /* 兜底：无亮牌区 → 弹窗选牌 */
     const r = await showModal({
       title: '【五谷丰登】',
       prompt: ctx.prompt,
@@ -814,10 +831,129 @@ const Bridge = {
     });
     return r && r.card ? r.card : null;
   },
+
+  showWuGuBoard(pool, picks) {
+    if (G.fast) return;   /* 训练局不渲染 */
+    if (window.Net && Net.hosting && Net.inGame) Net.pushWuGu('show', pool, picks);
+    wuguShow(pool, picks);
+  },
+
+  updateWuGuBoard(picks) {
+    if (G.fast) return;
+    if (window.Net && Net.hosting && Net.inGame) Net.pushWuGu('update', null, picks);
+    wuguUpdate(picks);
+  },
+
+  hideWuGuBoard() {
+    if (G.fast) return;
+    if (window.Net && Net.hosting && Net.inGame) Net.pushWuGu('hide');
+    wuguHide();
+  },
 };
 
 /* 引擎层通过 window.Bridge 访问决策接口（const 声明不会自动挂载到 window） */
 window.Bridge = Bridge;
+
+/* ==================== 五谷丰登：中央亮牌区 ====================
+ * 亮出牌堆顶人数张牌排成一行；某人选定后该牌变灰并标注「X号位」；
+ * 轮到本地玩家/联机本人时牌变为可点选，点击即完成选择。
+ * （位于 Bridge 对象外部：对象字面量内不能出现 let/function 语句） */
+let wuguCtx = null;   /* { pool:[card], picks:[{uid, seat}] } */
+
+function wuguShow(pool, picks = []) {
+  wuguCtx = { pool, picks };
+  renderWuguBoard();
+}
+
+function wuguUpdate(picks = []) {
+  if (!wuguCtx) return;
+  wuguCtx.picks = picks;
+  renderWuguBoard();
+}
+
+function wuguHide() {
+  wuguCtx = null;
+  UIState.wuguPick = null;
+  const b = document.getElementById('wugu-board');
+  if (b) b.classList.add('hidden');
+}
+
+/* ====================== 弃牌/判定记录区（日志列上方） ====================== */
+function appendDiscardLog(card, tag, byName) {
+  if (G.fast || G.frozen) return;   /* 训练局/旧局中断不记录 */
+  const list = document.getElementById('discard-log-list');
+  if (!list) return;
+  const item = document.createElement('div');
+  item.className = 'discard-item';
+  item.title = `${cardLabel(card)}${tag ? `（${tag}${byName ? ` · ${byName}` : ''}）` : ''}`;
+  item.appendChild(makeCardEl(card));
+  /* 花色点数 + 牌名行：属性杀显示为雷杀/火杀（牌数据 name 仍为「杀」，仅显示前缀） */
+  const nat = card.nature === 'fire' ? '火' : (card.nature === 'thunder' ? '雷' : '');
+  const suitCls = SUIT[card.suit].color === 'red' ? ' red' : '';
+  item.insertAdjacentHTML('beforeend',
+    `<div class="discard-name"><span class="discard-suit${suitCls}">${SUIT[card.suit].sym}${rankStr(card.rank)}</span> ${nat}${card.name}</div>
+     <span class="discard-tag">${tag || '弃置'}</span>`);
+  list.prepend(item);   /* 最新在上 */
+  while (list.children.length > 40) list.removeChild(list.lastChild);   /* 保留最近 40 条 */
+}
+
+function clearDiscardLog() {
+  const list = document.getElementById('discard-log-list');
+  if (list) list.innerHTML = '';
+}
+
+function renderWuguBoard() {
+  const board = document.getElementById('wugu-board');
+  if (!board || !wuguCtx) return;
+  board.classList.remove('hidden');
+  const cardsEl = board.querySelector('#wugu-cards');
+  const titleEl = board.querySelector('#wugu-title');
+  cardsEl.innerHTML = '';
+  const taken = new Map(wuguCtx.picks.map(x => [x.uid, x.seat]));
+  const canPickNow = !!(UIState.wuguPick || (window.Net && Net.clientMode && Net._poolWait));
+  let anyPickable = false;
+  wuguCtx.pool.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'wugu-card';
+    el.appendChild(makeCardEl(c));
+    const seat = taken.get(c.uid);
+    if (seat != null) {
+      el.classList.add('taken');
+      el.insertAdjacentHTML('beforeend', `<span class="wugu-owner-badge">${seat + 1}号位</span>`);
+    } else if (canPickNow) {
+      el.classList.add('pickable');
+      anyPickable = true;
+      el.addEventListener('click', () => onWuguCardClick(c));
+    }
+    cardsEl.appendChild(el);
+  });
+  if (titleEl) {
+    titleEl.textContent = anyPickable
+      ? '【五谷丰登】轮到你选牌：点击一张'
+      : (wuguCtx.picks.length ? `【五谷丰登】已选 ${wuguCtx.picks.length} 张，等待其他玩家…` : '【五谷丰登】亮出的牌');
+  }
+}
+
+function onWuguCardClick(card) {
+  if (!wuguCtx || wuguCtx.picks.some(x => x.uid === card.uid) || !wuguCtx.pool.includes(card)) return;
+  /* 联机 client：本地点选 → 回传 host（uid），并即时标注自己的号位 */
+  if (window.Net && Net.clientMode && Net._poolWait) {
+    const w = Net._poolWait;
+    Net._poolWait = null;
+    wuguCtx.picks = [...wuguCtx.picks, { uid: card.uid, seat: UIState.human ? UIState.human.idx : 0 }];
+    renderWuguBoard();
+    w(card.uid);
+    return;
+  }
+  /* 本地单机人类：resolve 选择 */
+  if (UIState.wuguPick) {
+    const r = UIState.wuguPick.resolve;
+    UIState.wuguPick = null;
+    wuguCtx.picks = [...wuguCtx.picks, { uid: card.uid, seat: UIState.human ? UIState.human.idx : 0 }];
+    renderWuguBoard();
+    r(card);
+  }
+}
 
 /* ============================ 规则面板 ============================ */
 function openRules() {
