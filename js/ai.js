@@ -6,22 +6,23 @@
  * ===================================================================== */
 
 const AI = {
-  /* 训练可调参数：训练器按胜负以进化策略微调此对象 */
+  /* 训练可调参数：训练器按胜负以进化策略微调此对象
+   * （2026-12 固化：单挑局自博弈 10 轮 × 1000 局训练成果，先手胜率稳定于 55%~60%） */
   W: {
-    wuxieSelf: 0.9, wuxieAlly: 0.55, wuxieBenefit: 0.3, wuxieCounter: 0.75, neiWuxieZhu: 0.35,
-    saveAlly: 0.85, neiSaveZhu: 0.5,
-    aoeFoesMin: 2, aoeMargin: 1,        /* AOE 门槛：非友数 ≥ min 且 非友-友 ≥ margin */
-    duelHandMax: 2,                     /* 决斗目标手牌数上限 */
-    duelShaFight: 0.85,                 /* 决斗每轮出杀意愿（可放弃留牌；对手为主公时上浮） */
-    guanshiMin: 3,                      /* 贯石斧发动最低手牌数 */
-    shandianProb: 0.4, jiedaoProb: 0.6,
-    zhuqueProb: 0.75,                   /* 朱雀羽扇发动意愿（目标有藤甲时必定发动） */
-    zhuPress: 6,                        /* 主公压制基础分（先手立威） */
-    probe: 4,                           /* 对中立目标的试探攻击分 */
-    discardDefBoost: 8,                 /* 血量危急时防御牌保留加成 */
-    discardAtkBoost: 1.5,               /* 血量健康时进攻牌保留加成 */
-    guicaiProb: 0.45,                   /* 鬼才改判意愿 */
-    luoyiProb: 0.55,                    /* 裸衣发动意愿 */
+    wuxieSelf: 0.617, wuxieAlly: 0.209, wuxieBenefit: 0.543, wuxieCounter: 0.765, neiWuxieZhu: 0.922,
+    saveAlly: 0.541, neiSaveZhu: 0.29,
+    aoeFoesMin: 1.536, aoeMargin: 0.8,  /* AOE 门槛：非友数 ≥ min 且 非友-友 ≥ margin */
+    duelHandMax: 1,                     /* 决斗目标手牌数上限 */
+    duelShaFight: 0.82,                 /* 决斗每轮出杀意愿（可放弃留牌；对手为主公时上浮） */
+    guanshiMin: 4.09,                   /* 贯石斧发动最低手牌数 */
+    shandianProb: 0.95, jiedaoProb: 0.545,
+    zhuqueProb: 0.615,                  /* 朱雀羽扇发动意愿（目标有藤甲时必定发动） */
+    zhuPress: 5.58,                     /* 主公压制基础分（先手立威） */
+    probe: 2.09,                        /* 对中立目标的试探攻击分 */
+    discardDefBoost: 3.67,              /* 血量危急时防御牌保留加成 */
+    discardAtkBoost: 0.99,              /* 血量健康时进攻牌保留加成 */
+    guicaiProb: 0.87,                   /* 鬼才改判意愿 */
+    luoyiProb: 0.3,                     /* 裸衣发动意愿 */
   },
   /* 价值评估：数值越高越重要（用于保留/夺取/弃置决策） */
   cardValue(c, p) {

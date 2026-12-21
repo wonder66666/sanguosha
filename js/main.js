@@ -172,3 +172,34 @@ if (document.readyState === 'loading') {
 } else {
   init();
 }
+
+/* ------------------------- URL 参数批处理训练通道 -------------------------
+ * 无 UI 入口的隐藏通道（主页不显示任何按键）：仅当 URL 带 ?autotrain=1 时激活。
+ * 供 Edge headless（--dump-dom + --virtual-time-budget）流水线取回结果：训练
+ * 完成后把各轮经验总结与最终权重 base64 写入隐藏节点 #train-result，并置
+ * document.title = TRAIN-DONE；w 参数可选注入上批最终权重（接力进化）。 */
+(function () {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('autotrain') !== '1' || !window.TRAIN) return;
+  window.alert = m => console.log('[alert]', m);   /* headless 下不弹窗阻塞 */
+  const w = qs.get('w');
+  if (w) {
+    try { Object.assign(AI.W, JSON.parse(decodeURIComponent(escape(atob(w))))); }
+    catch (e) { console.error('[autotrain] 接力权重注入失败', e); }
+  }
+  const rounds = Math.max(1, parseInt(qs.get('rounds') || '1', 10) || 1);
+  const games = Math.max(1, parseInt(qs.get('games') || '100', 10) || 100);
+  const modeKey = qs.get('mode') || 'duel';
+  TRAIN.runCampaign(rounds, games, modeKey).then(() => {
+    const pre = document.createElement('pre');
+    pre.id = 'train-result';
+    pre.style.display = 'none';
+    pre.textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ rounds: TRAIN.rounds, W: AI.W }))));
+    document.body.appendChild(pre);
+    document.title = 'TRAIN-DONE';
+    console.log('[autotrain] 完成，结果已写入 #train-result');
+  }).catch(e => {
+    document.title = 'TRAIN-ERROR';
+    console.error('[autotrain] 训练异常', e);
+  });
+})();
