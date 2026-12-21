@@ -368,6 +368,9 @@ const AI = {
       case 'luoshen': return true;                   /* 甄姬洛神：黑色判定循环 */
       case 'cixiong': return true;                   /* 雌雄双股剑：对异性必发动，白赚摸牌或拆牌 */
       case 'cixiong-drop': return p.hand.length > 2; /* 手牌充裕时弃牌响应，否则让对方摸 */
+      case 'yiji': return true;                      /* 遗计：白观两张并任意分配 */
+      case 'ganglie': return true;                   /* 刚烈：无成本威胁技，必发动 */
+      case 'ganglie-drop': return p.hand.length >= 4 && p.hp > 1;   /* 手牌充裕且非残血才弃两张，否则受 1 点伤害 */
       case 'jianxiong': return true;                 /* 奸雄：白拿造成伤害的牌 */
       case 'hujia': return isAlly(p, ctx.by) && p.hp > 1;   /* 护驾：主公是友方且非残血时代打闪 */
       case 'jijiang': return isAlly(p, ctx.by);      /* 激将：主公是友方时代打杀 */

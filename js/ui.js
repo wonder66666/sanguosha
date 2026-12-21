@@ -283,73 +283,120 @@ function makeCardBackEl() {
 }
 
 /* ============================ 观星弹窗（官方风） ============================ */
-/* 一排竖卡从左到右为牌堆顶的摸牌顺序（最左最先摸）；点击卡牌在「牌堆顶 / 牌堆底」上下槽间切换，
- * 下方为空时显示「牌堆底」字样；金色读条倒计时，超时按当前排布自动提交。
- * cards 语义：牌堆顶 x 张（cards 末位是原堆顶第一张、最先摸到）；
- * 返回 {top, bottom}：引擎 push(...bottom, ...top) 后 top 数组末位最先摸，故提交时取显示序反序 */
+/* 「牌堆顶」「牌堆底」两行横排：拖动卡牌可在两堆间移动并插入任意位置（区内重排 / 跨区任意排布 / 两两互换），
+ * 点击卡牌快速移至另一堆末尾；金色读条倒计时，超时按当前排布自动提交。
+ * cards 语义：牌堆顶 x 张（cards 末位是原堆顶第一张、最先摸到）；每行不足处显示官方风空槽框。
+ * 顶行从左到右为依次摸到顺序；底行最左的牌位于牌堆最底下（最后被摸到）、最右的最先被摸到；
+ * 返回 {top, bottom}：引擎 push(...bottom, ...top) 后数组末位最先摸 → top 取反序、bottom 按原序 */
 function openGuanXingDialog(cards, seconds) {
   return new Promise(resolve => {
     const root = document.getElementById('modal-root');
     root.classList.remove('hidden');
     root.innerHTML = '';
-    const disp = cards.slice().reverse();     /* 显示序：最左 = 最先摸 */
-    const state = disp.map(() => 'top');      /* 每列：'top' 置顶 | 'bottom' 置底（列位置固定不重排） */
+    const topArr = cards.slice().reverse();   /* 顶区显示序：最左 = 最先摸 */
+    const botArr = [];                        /* 底区显示序：最左 = 底部最浅（先被摸到） */
     const box = document.createElement('div');
     box.className = 'gx-box';
     box.innerHTML = `
       <div class="gx-title">观星</div>
-      <div class="gx-hint">点击卡牌，将其在「牌堆顶」与「牌堆底」之间移动；从左到右为牌堆顶的摸牌顺序</div>
-      <div class="gx-cols"></div>
+      <div class="gx-hint">拖动卡牌可在两行间任意移动、重排与两两互换；点击卡牌快速移至另一堆末尾；牌堆底行最左的牌位于牌堆最底下（最后被摸到）</div>
+      <div class="gx-zones">
+        <div class="gx-zone-label">牌堆顶</div>
+        <div class="gx-zone top"></div>
+        <div class="gx-zone-label">牌堆底</div>
+        <div class="gx-zone bottom"></div>
+      </div>
       <div class="gx-foot">
         <div class="gx-timer-text">移动窗口中牌的位置 <b class="gx-sec"></b></div>
         <div class="gx-bar"><div class="gx-bar-fill"></div></div>
         <button class="gx-ok">确定</button>
       </div>`;
     root.appendChild(box);
-    const colsEl = box.querySelector('.gx-cols');
+    const zones = { top: box.querySelector('.gx-zone.top'), bottom: box.querySelector('.gx-zone.bottom') };
     let done = false;
     const submit = () => {
       if (done) return;
       done = true;
       clearInterval(timer);
       closeModal();
-      const top = disp.filter((_, i) => state[i] === 'top').reverse();
-      const bottom = disp.filter((_, i) => state[i] === 'bottom').reverse();
-      resolve({ top, bottom });
+      /* 顶行最左最先摸 → push 后数组末位最先摸，取反序；底行最左在牌堆最底、最后被摸到 → push 先者更深，按原序 */
+      resolve({ top: topArr.slice().reverse(), bottom: botArr.slice() });
+    };
+    const removeCard = uid => {
+      const ti = topArr.findIndex(c => c.uid === uid);
+      if (ti >= 0) return topArr.splice(ti, 1)[0];
+      const bi = botArr.findIndex(c => c.uid === uid);
+      return bi >= 0 ? botArr.splice(bi, 1)[0] : null;
+    };
+    /* drop 时按鼠标 X 相对各卡/空槽中点计算插入下标（悬停左半 → 插其前，右半 → 插其后） */
+    const dropIndexAt = (zoneEl, clientX) => {
+      const els = [...zoneEl.querySelectorAll('.gcard, .gx-slot')];
+      for (let i = 0; i < els.length; i++) {
+        const r = els[i].getBoundingClientRect();
+        if (clientX < r.left + r.width / 2) return i;
+      }
+      return els.length;
     };
     const render = () => {
-      colsEl.innerHTML = '';
-      disp.forEach((c, i) => {
-        const col = document.createElement('div');
-        col.className = 'gx-col';
-        const topCell = document.createElement('div');
-        topCell.className = 'gx-cell top';
-        const botCell = document.createElement('div');
-        botCell.className = 'gx-cell bot';
-        const el = makeCardEl(c, true);
-        el.addEventListener('click', () => {
-          if (done) return;
-          state[i] = state[i] === 'top' ? 'bottom' : 'top';
-          render();
+      ['top', 'bottom'].forEach(zn => {
+        const zone = zones[zn];
+        const arr = zn === 'top' ? topArr : botArr;
+        zone.innerHTML = '';
+        arr.forEach(c => {
+          const el = makeCardEl(c, true);
+          el.draggable = true;
+          el.addEventListener('dragstart', e => {
+            e.dataTransfer.setData('text/plain', c.uid);
+            e.dataTransfer.effectAllowed = 'move';
+            el.classList.add('gx-dragging');
+          });
+          el.addEventListener('dragend', () => el.classList.remove('gx-dragging'));
+          el.addEventListener('click', () => {
+            if (done) return;
+            const card = removeCard(c.uid);
+            if (!card) return;
+            (zn === 'top' ? botArr : topArr).push(card);
+            render();
+          });
+          zone.appendChild(el);
         });
-        if (state[i] === 'top') {
-          topCell.appendChild(el);
-          const tag = document.createElement('span');
-          tag.className = 'gx-bot-tag';
-          tag.textContent = '牌堆底';
-          botCell.appendChild(tag);
-        } else {
-          botCell.appendChild(el);
-          const tag = document.createElement('span');
-          tag.className = 'gx-top-tag';
-          tag.textContent = '牌堆顶';
-          topCell.appendChild(tag);
+        /* 官方风空槽位框补齐至总数：既是视觉占位，也是拖拽落点（牌总连续靠左排布） */
+        for (let i = arr.length; i < cards.length; i++) {
+          const slot = document.createElement('div');
+          slot.className = 'gx-slot';
+          slot.innerHTML = `<span>${zn === 'top' ? '牌堆顶' : '牌堆底'}</span>`;
+          zone.appendChild(slot);
         }
-        col.appendChild(topCell);
-        col.appendChild(botCell);
-        colsEl.appendChild(col);
       });
     };
+    Object.entries(zones).forEach(([zn, zone]) => {
+      zone.addEventListener('dragover', e => {
+        if (done) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        zone.classList.add('gx-over');
+      });
+      zone.addEventListener('dragleave', e => {
+        if (!zone.contains(e.relatedTarget)) zone.classList.remove('gx-over');
+      });
+      zone.addEventListener('drop', e => {
+        if (done) return;
+        e.preventDefault();
+        zone.classList.remove('gx-over');
+        const uid = e.dataTransfer.getData('text/plain');
+        const srcArr = topArr.some(c => c.uid === uid) ? topArr : botArr;
+        const srcIdx = srcArr.findIndex(c => c.uid === uid);
+        const dstArr = zn === 'top' ? topArr : botArr;
+        /* 下标按拖拽前 DOM 计算；落在空槽区视为追加到本行末尾（clamp 到现有牌数） */
+        let idx = Math.min(dropIndexAt(zone, e.clientX), dstArr.length);
+        const card = removeCard(uid);
+        if (!card) return;
+        /* 同区内下标大于源位时需 -1 抵消移除后元素左移 */
+        if (srcArr === dstArr && idx > srcIdx) idx--;
+        dstArr.splice(idx, 0, card);
+        render();
+      });
+    });
     render();
     box.querySelector('.gx-ok').addEventListener('click', submit);
     /* 读条倒计时：超时按当前排布自动提交（兜底弹窗被外部覆盖 / 玩家离开） */
@@ -408,8 +455,8 @@ function buildBoard() {
         <div class="hand-count-box" title="手牌数"><span class="hc-icon">🂠</span><span class="hc-num">-</span></div>
         <div class="eq-col"></div>
         <div class="hp-beads"></div>
-        <div class="judge-strips"></div>
       </div>
+      <div class="judge-docks"></div>
       <div class="seat-pos">${p.idx + 1}号位</div>`;
     seat.addEventListener('click', () => onSeatClick(p));
     board.appendChild(seat);
@@ -427,7 +474,7 @@ function layoutSeats() {
   const n = G.players.length;
   const W = board.clientWidth || 900, H = board.clientHeight || 560;
   const humanIdx = UIState.human ? UIState.human.idx : 0;
-  const CW = 122, CH = 205;   /* seat-box + 装备行/号位近似总尺寸 */
+  const CW = 140, CH = 205;   /* seat-box + 卡右缘外挂判定图标列（15px）+ 号位近似总尺寸 */
   let scale = n >= 8 ? 0.84 : n >= 6 ? 0.92 : 1;
   const ptsOf = R => G.players.map(p => {
     const rad = (90 - (p.idx - humanIdx) * (360 / n)) * Math.PI / 180;
@@ -571,17 +618,14 @@ function hpBeadsHTML(p) {
   return s;
 }
 
-/* 判定区延时锦囊横条（官方风）：图标 + 牌名 + 花色点数 */
-function judgeStripsHTML(p) {
+/* 判定区延时锦囊小图标（官方风）：卡右缘外竖列「乐 / 兵 / ⚡」色块（不遮原画），悬停看牌名花色与描述 */
+function judgeDocksHTML(p) {
   return p.judgments.map(j => {
     const su = SUIT[j.suit];
-    const icon = j.name === '乐不思蜀' ? '<span class="js-icon le">乐</span>'
-      : j.name === '兵粮寸断' ? '<span class="js-icon bl">兵</span>'
-      : '<span class="js-icon sd">⚡</span>';
-    return `<div class="judge-strip" title="判定区【${j.name}】\n${CARD_INFO[j.name] ? CARD_INFO[j.name].desc : ''}">${icon}` +
-      `<span class="js-name">${j.name}</span>` +
-      (su ? `<span class="js-sr ${su.color}">${rankStr(j.rank)}${su.sym}</span>` : '') +
-      `</div>`;
+    const meta = j.name === '乐不思蜀' ? { icon: '乐', cls: 'le' }
+      : j.name === '兵粮寸断' ? { icon: '兵', cls: 'bl' }
+      : { icon: '⚡', cls: 'sd' };
+    return `<span class="judge-dock ${meta.cls}" title="判定区【${j.name}】${su ? ` ${su.sym}${rankStr(j.rank)}` : ''}\n${CARD_INFO[j.name] ? CARD_INFO[j.name].desc : ''}">${meta.icon}</span>`;
   }).join('');
 }
 
@@ -620,10 +664,12 @@ function updateAll() {
     const handBox = box.querySelector('.hand-count-box .hc-num');
     if (handBox) handBox.textContent = p.handCount != null ? p.handCount : p.hand.length;
 
-    /* 卡内装备四栏（官方风：从上到下 武器/防具/+1马/-1马，空槽半透明） */
+    /* 卡内装备四栏（官方风：原画下半部，从上到下 武器/防具/+1马/-1马，空槽半透明） */
     const eqCol = seat.querySelector('.eq-col');
     if (eqCol) eqCol.innerHTML = eqColHTML(p);
-    box.querySelector('.judge-strips').innerHTML = judgeStripsHTML(p);
+    /* 判定区延时锦囊小图标：卡右缘外竖列（不遮原画） */
+    const docks = seat.querySelector('.judge-docks');
+    if (docks) docks.innerHTML = judgeDocksHTML(p);
     seat.title = p.alive ? '' : '已阵亡';
 
     /* 与你的距离提示 */
@@ -1390,7 +1436,9 @@ const Bridge = {
       tieji: { title: '【铁骑】', yes: '发动判定（红色则目标不能出闪）', no: '不发动' },
       guicai: { title: '【鬼才】', yes: '打出手牌代替判定牌', no: '不发动' },
       fankui: { title: '【反馈】', yes: '获得其一张牌', no: '放弃' },
-      ganglie: { title: '【刚烈】', yes: '弃置两张手牌', no: '受到 1 点伤害' },
+      yiji: { title: '【遗计】', yes: '发动（观牌堆顶两张并分配）', no: '不发动' },
+      ganglie: { title: '【刚烈】', yes: '发动判定（非红桃则其弃两张牌或受 1 点伤害）', no: '不发动' },
+      'ganglie-drop': { title: '【刚烈】', yes: '弃置两张手牌', no: '受到 1 点伤害' },
       luoyi: { title: '【裸衣】', yes: '少摸一张牌（本回合杀/决斗伤害+1）', no: '正常摸牌' },
       keji: { title: '【克己】', yes: '跳过弃牌阶段', no: '正常弃牌' },
       luoshen: { title: '【洛神】', yes: '发动判定（黑色获得并可再来）', no: '停止' },
@@ -1543,7 +1591,7 @@ const Bridge = {
       const items = [];
       const zones = ctx.zones || [];
       if (zones.includes('hand') && owner.hand.length)
-        owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p, label: '手牌' }));
+        owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p && !ctx.revealHand, label: '手牌' }));
       if (zones.includes('weapon') && owner.equips.weapon && !(ctx.exclude || []).includes(owner.equips.weapon)) items.push({ card: owner.equips.weapon, label: '武器' });
       if (zones.includes('armor') && owner.equips.armor) items.push({ card: owner.equips.armor, label: '防具' });
       if (zones.includes('horses')) {
@@ -1566,7 +1614,7 @@ const Bridge = {
     const items = [];
     const zones = ctx.zones || [];
     if (zones.includes('hand') && owner.hand.length)
-      owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p, label: '手牌' }));
+      owner.hand.forEach(c => items.push({ card: c, hidden: owner !== p && !ctx.revealHand, label: '手牌' }));
     if (zones.includes('weapon') && owner.equips.weapon && !(ctx.exclude || []).includes(owner.equips.weapon)) items.push({ card: owner.equips.weapon, label: '武器' });
     if (zones.includes('armor') && owner.equips.armor) items.push({ card: owner.equips.armor, label: '防具' });
     if (zones.includes('horses')) {
@@ -1588,7 +1636,7 @@ const Bridge = {
       return r || null;
     }
     const r2 = await showModal({
-      title: ctx.type === 'takeFrom' ? '获得一张牌' : '选择要弃置的牌',
+      title: (ctx.type === 'takeFrom' || ctx.type === 'tuxi-take') ? '获得一张牌' : '选择要弃置的牌',
       prompt: ctx.prompt + (owner !== p ? `（目标：${owner.name}）` : '（你自己的牌）'),
       cards: items,
       multiSelect: (ctx.need || 1) > 1,

@@ -122,21 +122,24 @@ function init() {
   document.getElementById('btn-shemao').addEventListener('click', startSheMao);
   document.getElementById('btn-rules').addEventListener('click', openRules);
   document.getElementById('btn-rules-mode').addEventListener('click', openRules);
-  const tb = document.getElementById('btn-train');
-  if (tb && window.TRAIN) {
-    tb.addEventListener('click', async () => {
-      const r = await showModal({
-        title: '🤖 AI 自训练',
-        prompt: 'AI 对 AI 快速自博弈进化调参（不渲染）：胜局保留参数、败局回退基准并扰动；多轮训练时每轮结束自动总结经验并自适应优化步长。训练期间请保持本页面在前台（后台会被浏览器节流拖慢）且勿开始新对局，进度显示在按钮上，结束后弹窗报告。',
-        buttons: [
-          { label: '单挑 100局×10轮', value: { mode: 'duel', rounds: 10, games: 100 }, primary: true },
-          { label: '五人场 100 局', value: { mode: 'five', rounds: 1, games: 100 } },
-          { label: '五人场 10 局', value: { mode: 'five', rounds: 1, games: 10 } },
-        ],
-      });
-      if (r) TRAIN.runCampaign(r.rounds, r.games, r.mode);
-    });
-  }
+  document.getElementById('log-toggle').addEventListener('click', () => {
+    document.getElementById('log-panel').classList.toggle('hidden');
+    if (typeof layoutSeats === 'function') layoutSeats();   /* 面板显隐改变牌桌宽度，重排座位椭圆 */
+  });
+  /* 主页竖排菜单 ↔ 模式卡二级视图（模式选择展开 / 返回主页恢复） */
+  const homeMenu = document.getElementById('home-menu');
+  const modeCards = document.getElementById('mode-cards');
+  const homeBack = document.getElementById('btn-home-back');
+  document.getElementById('btn-mode-select').addEventListener('click', () => {
+    homeMenu.classList.add('hidden');
+    modeCards.classList.remove('hidden');
+    homeBack.classList.remove('hidden');
+  });
+  homeBack.addEventListener('click', () => {
+    homeMenu.classList.remove('hidden');
+    modeCards.classList.add('hidden');
+    homeBack.classList.add('hidden');
+  });
   document.getElementById('btn-online').addEventListener('click', () => { if (window.Net) Net.openLobby(); });
   document.getElementById('btn-restart').addEventListener('click', async () => {
     if (window.Net && Net.clientMode && Net.inGame) {

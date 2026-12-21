@@ -495,6 +495,12 @@ async function afterDamageSkills(target, source, amount = 1, card = null) {
   if (hasSkill(target, '遗计') && target.alive && !G.over) {
     for (let k = 0; k < amount; k++) {
       if (!target.alive || G.over || stalePlayer(target)) break;
+      /* 非锁定技：每点伤害先询问是否发动（可对部分次数选择放弃） */
+      const use = await Bridge.askBool(target, {
+        type: 'yiji',
+        prompt: `【遗计】：是否观看牌堆顶两张牌并交给任意角色？${amount > 1 ? `（第 ${k + 1}/${amount} 次）` : ''}`,
+      });
+      if (!use) continue;
       const got = drawFor(target, 2, true);
       if (!got.length) break;
       log(`【遗计】触发：${pName(target)} 观看了牌堆顶的 ${got.map(cardLabel).join('、')}。`, 'skill');
@@ -534,33 +540,39 @@ async function afterDamageSkills(target, source, amount = 1, card = null) {
       }
     }
   }
-  /* 刚烈：判定非红桃 → 来源弃两张手牌或受到 1 点伤害 */
+  /* 刚烈：判定非红桃 → 来源弃两张手牌或受到 1 点伤害（非锁定技：先询问是否发动） */
   if (hasSkill(target, '刚烈') && source && source !== target && source.alive) {
-    const r = await judgeCard(target, '刚烈');
-    if (r.suit !== 'heart') {   /* 仅红桃豁免（方块为红色但刚烈仍触发） */
-      log(`【刚烈】判定不为红桃，${pName(source)} 须弃置两张手牌或受到 1 点伤害。`, 'skill');
-      let done = false;
-      if (source.hand.length >= 2) {
-        const ok = await Bridge.askBool(source, {
-          type: 'ganglie', by: target,
-          prompt: `【刚烈】：是否弃置两张手牌？否则你将受到 ${pName(target)} 造成的 1 点伤害。`,
-        });
-        if (ok) {
-          const picks = await Bridge.chooseHandCards(source, {
-            need: 2,
-            prompt: '【刚烈】：请弃置两张手牌',
+    const go = await Bridge.askBool(target, {
+      type: 'ganglie', by: source,
+      prompt: `【刚烈】：是否发动判定？非红桃则 ${pName(source)} 须弃置两张手牌或受到你造成的 1 点伤害。`,
+    });
+    if (go) {
+      const r = await judgeCard(target, '刚烈');
+      if (r.suit !== 'heart') {   /* 仅红桃豁免（方块为红色但刚烈仍触发） */
+        log(`【刚烈】判定不为红桃，${pName(source)} 须弃置两张手牌或受到 1 点伤害。`, 'skill');
+        let done = false;
+        if (source.hand.length >= 2) {
+          const ok = await Bridge.askBool(source, {
+            type: 'ganglie-drop', by: target,
+            prompt: `【刚烈】：是否弃置两张手牌？否则你将受到 ${pName(target)} 造成的 1 点伤害。`,
           });
-          if (picks && picks.length === 2) {
-            picks.forEach(c => { removeCard(source, c); toDiscard(c, '刚烈', source); });
-            log(`${pName(source)} 因【刚烈】弃置 ${picks.map(cardLabel).join('、')}。`, 'skill');
-            refresh();
-            done = true;
+          if (ok) {
+            const picks = await Bridge.chooseHandCards(source, {
+              need: 2,
+              prompt: '【刚烈】：请弃置两张手牌',
+            });
+            if (picks && picks.length === 2) {
+              picks.forEach(c => { removeCard(source, c); toDiscard(c, '刚烈', source); });
+              log(`${pName(source)} 因【刚烈】弃置 ${picks.map(cardLabel).join('、')}。`, 'skill');
+              refresh();
+              done = true;
+            }
           }
         }
-      }
-      if (!done) {
-        log(`${pName(source)} 受到 ${pName(target)} 发动【刚烈】造成的 1 点伤害。`, 'skill');
-        await applyDamage(source, 1, 'normal', target);
+        if (!done) {
+          log(`${pName(source)} 受到 ${pName(target)} 发动【刚烈】造成的 1 点伤害。`, 'skill');
+          await applyDamage(source, 1, 'normal', target);
+        }
       }
     }
   }
@@ -910,7 +922,7 @@ async function shaHit(user, t, amount, nature, ignoreArmor, card = null) {
     dmg += 1;
     log(`【古锭刀】锁定技：目标没有手牌，伤害+1。`, 'weapon');
   }
-  await applyDamage(t, dmg, nature, user, { ignoreArmor });
+  await applyDamage(t, dmg, nature, user, { ignoreArmor, card });   /* card 透传：受伤后【奸雄】可从弃牌堆获得此牌 */
 
   /* 麒麟弓：造成伤害后可弃置目标一张坐骑 */
   if (t.alive && weapon && weapon.name === '麒麟弓' && (t.equips.horseP || t.equips.horseM)) {
@@ -1201,7 +1213,7 @@ async function resolveHuoGong(user, card, target) {
   if (discard) {
     removeCard(user, discard); toDiscard(discard, '火攻', user);
     log(`${pName(user)} 弃置 ${cardLabel(discard)}，【火攻】命中！`, 'trick');
-    await applyDamage(target, 1, 'fire', user);
+    await applyDamage(target, 1, 'fire', user, { card });   /* card 透传：受伤后【奸雄】可获得【火攻】 */
   } else {
     log(`${pName(user)} 放弃了【火攻】的弃牌。`);
   }
@@ -1462,7 +1474,10 @@ async function resolveJudgmentZone(p) {
     } else if (j.name === '闪电') {
       if (r.suit === 'spade' && r.rank >= 2 && r.rank <= 9) {
         log(`判定为 ${cardLabel(r)}，【闪电】命中！`, 'judge');
-        await applyDamage(p, 3, 'thunder', null);
+        toDiscard(j, '判定·闪电', p);   /* 先弃置再结算伤害：受伤后【奸雄】可从弃牌堆获得【闪电】 */
+        refresh();
+        await applyDamage(p, 3, 'thunder', null, { card: j });
+        continue;   /* 闪电已随命中弃置，跳过末尾统一弃置 */
       } else {
         log(`判定为 ${cardLabel(r)}，【闪电】移至下家判定区。`, 'judge');
         const n = G.players.length;
@@ -1793,7 +1808,13 @@ async function playerTurn(p) {
           if (targets && targets.length) {
             n = 0;
             for (const t of targets) {
-              const c = t.hand[Math.floor(Math.random() * t.hand.length)];
+              /* 玩家自选：查看对方手牌并选一张获得（AI 走通用区域选牌决策） */
+              const pick = await Bridge.chooseCardsFromRegions(p, {
+                type: 'tuxi-take', need: 1, zones: ['hand'], owner: t, revealHand: true,
+                prompt: `【突袭】：选择 ${pName(t)} 的一张手牌获得`,
+              });
+              const c = pick && pick[0];
+              if (!c) break;
               removeCard(t, c);
               p.hand.push(c);
               log(`${pName(p)} 发动【突袭】，获得了 ${pName(t)} 的 ${cardLabel(c)}。`, 'skill');

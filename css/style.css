@@ -72,6 +72,40 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .mode-sub { margin-top: 8px; color: var(--text-dim); font-size: 15px; letter-spacing: 2px; }
 .mode-head-btns { margin-top: 14px; }
 
+/* 主页竖排四大键 */
+#home-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 300px;
+}
+.home-btn {
+  padding: 14px 22px;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 19px;
+  letter-spacing: 6px;
+  color: #e6d3a4;
+  background: linear-gradient(180deg, rgba(74,58,40,.92), rgba(46,35,24,.92));
+  border: 1px solid var(--gold-dark);
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.5);
+  transition: all .15s;
+}
+.home-btn i { font-style: normal; font-size: 20px; letter-spacing: 0; }
+.home-btn:hover {
+  color: #ffd97a;
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(92,72,46,.95), rgba(58,44,28,.95));
+  box-shadow: 0 6px 20px rgba(0,0,0,.6), 0 0 16px rgba(217,164,65,.22);
+  transform: translateY(-2px);
+}
+#btn-home-back { padding: 6px 18px; font-size: 13px; letter-spacing: 2px; }
+
 #mode-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(320px, 400px));
@@ -367,7 +401,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .hp-beads.h { position: static; flex-direction: row; }
 
-/* 号位（卡下）：装备四栏已移入卡内原画下半部 */
+/* 号位（卡下）：装备四栏在卡内原画下半部，判定图标列挂卡右缘外 */
 .seat-pos {
   margin-top: 8px;
   font-size: 11px;
@@ -440,56 +474,36 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .eq-slot.empty i { font-style: normal; font-size: 9px; }
 .eq-slot .sr-red { color: #ff9a85; }
 .eq-slot .sr-black { color: #e6d5b0; }
-/* 判定区延时锦囊横条（官方风：装备栏上方，图标 + 牌名 + 花色点数；left 24 避竖排名、right 18 避体力珠列） */
-.judge-strips {
+/* 判定区延时锦囊小图标（官方风）：卡右缘外竖列「乐 / 兵 / ⚡」色块（不遮原画），悬停看牌名花色与描述；
+ * bottom 44 相对座位（卡高 164 + 号位行），即卡右下角外侧；外挂宽度已计入 layoutSeats 防重叠检测 */
+.judge-docks {
   position: absolute;
-  left: 24px;
-  right: 18px;
-  bottom: 94px;
+  right: -18px;
+  bottom: 44px;
   z-index: 4;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
-.judge-strip {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+.judge-dock {
+  width: 15px;
   height: 15px;
-  padding: 0 3px 0 2px;
-  background: linear-gradient(90deg, rgba(12,7,3,.9), rgba(26,16,8,.82));
-  border: 1px solid rgba(217,164,65,.4);
-  border-radius: 2px;
-  box-shadow: 0 1px 3px rgba(0,0,0,.55);
-}
-.judge-strip .js-icon {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 2px;
+  border-radius: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 10px;
   font-weight: 900;
   color: #fff;
   text-shadow: 0 1px 1px rgba(0,0,0,.8);
+  border: 1px solid rgba(0,0,0,.5);
+  box-shadow: 0 1px 3px rgba(0,0,0,.6);
+  cursor: default;
 }
-.judge-strip .js-icon.le { background: linear-gradient(180deg, #b23a2c, #7e241a); }   /* 乐不思蜀 */
-.judge-strip .js-icon.bl { background: linear-gradient(180deg, #a8842e, #6e5418); }   /* 兵粮寸断 */
-.judge-strip .js-icon.sd { background: linear-gradient(180deg, #4a5ea8, #2c3a6e); font-size: 8px; }   /* 闪电 */
-.judge-strip .js-name {
-  flex: 1;
-  font-size: 10px;
-  font-weight: bold;
-  letter-spacing: 0;
-  color: #f2e6c8;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.judge-strip .js-sr { flex: none; font-family: Georgia, serif; font-size: 10px; font-weight: 900; }
-.judge-strip .js-sr.red { color: #ff9a85; }
-.judge-strip .js-sr.black { color: #e8e4da; }
+.judge-dock.le { background: linear-gradient(180deg, #b23a2c, #7e241a); }   /* 乐不思蜀 */
+.judge-dock.bl { background: linear-gradient(180deg, #a8842e, #6e5418); }   /* 兵粮寸断 */
+.judge-dock.sd { background: linear-gradient(180deg, #4a5ea8, #2c3a6e); font-size: 9px; }   /* 闪电 */
 .hearts { color: #e05a50; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .hp-num { color: var(--text-dim); font-size: 12px; margin-left: 4px; }
 
@@ -641,6 +655,25 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   flex-direction: column;   /* 上：弃牌记录区，下：日志 */
 }
 #log-list { flex: 1; overflow-y: auto; padding: 8px 10px; font-size: 12px; line-height: 1.7; }
+
+/* 左下角记录开关：切换右侧记录面板显隐（默认隐藏，点击显现，再点消失） */
+#log-toggle {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 60;
+  padding: 7px 16px;
+  font-size: 13px;
+  letter-spacing: 4px;
+  text-indent: 4px;
+  background: linear-gradient(180deg, #3a2c1a, #241b10);
+  color: #e6d3a4;
+  border: 1px solid var(--gold-dark);
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 3px 12px rgba(0,0,0,.55);
+}
+#log-toggle:hover { color: #ffd97a; border-color: var(--gold); }
 
 /* ---------- 弃牌/判定记录区 ---------- */
 #discard-log {
@@ -1075,28 +1108,58 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   box-shadow: 0 2px 8px rgba(0,0,0,.45);
 }
 .gx-hint { font-size: 12.5px; color: #c8b48a; text-align: center; }
-.gx-cols { display: flex; gap: 10px; justify-content: center; }
-.gx-col { display: flex; flex-direction: column; gap: 8px; }
-.gx-cell {
+/* 牌堆顶/底两行拖放区：拖动跨区移动与区内重排，拖入时金色高亮，空槽位显示官方风框 */
+.gx-zones { display: flex; flex-direction: column; gap: 4px; }
+.gx-zone-label {
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: #d9a441;
+  padding-left: 4px;
+}
+.gx-zone {
+  min-height: 118px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px dashed rgba(217,164,65,.4);
+  border-radius: 8px;
+  background: rgba(255,255,255,.03);
+  align-items: center;
+}
+.gx-zone.bottom { background: rgba(0,0,0,.3); }
+.gx-zone.over {
+  border-color: var(--gold);
+  background: rgba(217,164,65,.12);
+  box-shadow: inset 0 0 12px rgba(217,164,65,.25);
+}
+.gx-zone .gcard { cursor: grab; }
+.gx-zone .gcard:hover { transform: translateY(-3px); }
+.gx-dragging { opacity: .45; }
+/* 官方风空槽位框：与 mini 卡同尺寸，深棕底 + 上下菱形装饰 + 竖排「牌堆顶/底」字样 */
+.gx-slot {
   width: 80px;
   height: 112px;
   border-radius: 8px;
+  background: linear-gradient(170deg, rgba(74,52,32,.6), rgba(44,31,19,.6));
+  border: 1px solid rgba(217,164,65,.15);
+  box-shadow: inset 0 0 16px rgba(0,0,0,.42);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  user-select: none;
 }
-.gx-cell.top {
-  background: rgba(255,255,255,.04);
-  border: 1px dashed rgba(217,164,65,.4);
+.gx-slot::before, .gx-slot::after { content: '◆'; font-size: 8px; color: rgba(217,164,65,.32); line-height: 1; }
+.gx-slot span {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 14px;
+  letter-spacing: 5px;
+  color: rgba(232,216,184,.7);
 }
-.gx-cell.bot {
-  background: rgba(0,0,0,.38);
-  border: 1px solid rgba(217,164,65,.28);
-}
-.gx-cell .gcard { cursor: pointer; }
-.gx-cell .gcard:hover { transform: translateY(-3px); }
-.gx-bot-tag, .gx-top-tag { font-size: 12px; color: #a8905c; letter-spacing: 3px; text-indent: 3px; }
-.gx-top-tag { opacity: .55; }
 .gx-foot { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
 .gx-timer-text { font-size: 13px; color: #e6d3a4; white-space: nowrap; }
 .gx-timer-text b { color: #ffd97a; min-width: 22px; display: inline-block; text-align: center; }

@@ -14,14 +14,15 @@
   <div class="mode-head">
     <h1>三 国 杀</h1>
     <div class="mode-sub">军争牌堆 160 张 · 单挑 / 排位 / 身份场 · 对战 AI</div>
-    <div class="mode-head-btns">
-      <button id="btn-heroes">🛡 武将图鉴</button>
-      <button id="btn-rules-mode">📖 规则说明</button>
-      <button id="btn-train">🤖 AI 自训练</button>
-      <button id="btn-online">🌐 多人联机</button>
-    </div>
   </div>
-  <div id="mode-cards"></div>
+  <div id="home-menu">
+    <button class="home-btn" id="btn-heroes"><i>🛡</i>武将图鉴</button>
+    <button class="home-btn" id="btn-mode-select"><i>⚔</i>模式选择</button>
+    <button class="home-btn" id="btn-online"><i>🌐</i>多人联机</button>
+    <button class="home-btn" id="btn-rules-mode"><i>📖</i>规则说明</button>
+  </div>
+  <div id="mode-cards" class="hidden"></div>
+  <button id="btn-home-back" class="hidden">← 返回主页</button>
 </div>
 
 <!-- ===================== 武将图鉴 ===================== -->
@@ -95,7 +96,8 @@
 
   <div id="board-wrap">
     <div id="board"></div>
-    <div id="log-panel">
+    <button id="log-toggle" title="显示 / 隐藏右侧记录">记 录</button>
+    <div id="log-panel" class="hidden">
         <div id="discard-log">
           <div id="discard-log-title">弃牌记录</div>
           <div id="discard-log-list"></div>
