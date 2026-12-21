@@ -20,6 +20,8 @@ const AI = {
     probe: 4,                           /* 对中立目标的试探攻击分 */
     discardDefBoost: 8,                 /* 血量危急时防御牌保留加成 */
     discardAtkBoost: 1.5,               /* 血量健康时进攻牌保留加成 */
+    guicaiProb: 0.45,                   /* 鬼才改判意愿 */
+    luoyiProb: 0.55,                    /* 裸衣发动意愿 */
   },
   /* 价值评估：数值越高越重要（用于保留/夺取/弃置决策） */
   cardValue(c, p) {
@@ -54,9 +56,48 @@ const AI = {
   },
 
   /* ---------------- 出牌阶段 ---------------- */
+  /* 主动技决策（制衡/苦肉/青囊/结姻/离间/反间/仁德）：出牌阶段首尾各决策一轮 */
+  async useActiveSkills(p) {
+    if (stalePlayer(p) || !p.alive || G.over || G.frozen) return;
+    let guard = 0;
+    while (guard++ < 6) {
+      const skills = typeof activeSkillsOf === 'function' ? activeSkillsOf(p) : [];
+      if (!skills.length) break;
+      let used = false;
+      if (skills.includes('制衡') && p.hand.length >= 4 && Math.random() < 0.8)
+        used = await doZhiHeng(p) || used;   /* 手牌多时换牌 */
+      if (!used && skills.includes('苦肉') && p.hp >= 2 && p.hand.length <= 2 && Math.random() < 0.75)
+        used = await doKuRou(p) || used;   /* 体力健康且手牌紧时卖血换牌 */
+      if (!used && skills.includes('青囊')) {
+        const t = alivePlayers().filter(q => q.hp < q.maxHp && (q === p || isAlly(p, q) || q.hp <= 2))
+          .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
+        if (t && (t.hp <= 2 || t === p)) used = await doQingNang(p, t) || used;   /* 优先救残血 */
+      }
+      if (!used && skills.includes('结姻') && p.hp < p.maxHp) {
+        const t = alivePlayers().filter(q => q !== p && genderOf(q) === 'male' && q.hp < q.maxHp && (isAlly(p, q) || q.identity === 'zhu'))[0];
+        if (t) used = await doJieYin(p, t) || used;   /* 双方回血 */
+      }
+      if (!used && skills.includes('反间') && p.hand.length >= 2 && p.hp === p.maxHp) {
+        const t = alivePlayers().filter(q => q !== p && !isAlly(p, q))[0];
+        if (t) used = await doFanJian(p, t) || used;   /* 满血时的输出技 */
+      }
+      if (!used && skills.includes('离间')) {
+        const males = alivePlayers().filter(q => q !== p && genderOf(q) === 'male' && !isAlly(p, q));
+        if (males.length >= 2) used = await doLiJian(p) || used;   /* 两名男性敌手互斗 */
+      }
+      if (!used && skills.includes('仁德') && p.hp < p.maxHp && p.hand.length >= 3) {
+        const t = alivePlayers().filter(q => q !== p && (isAlly(p, q) || q.identity === 'zhu'))[0];
+        if (t) used = await doRenDe(p, t) || used;   /* 送牌回血 */
+      }
+      if (!used) break;
+      await delay(500);
+    }
+  },
+
   async playPhase(p) {
     if (stalePlayer(p)) return;
     await delay(600);
+    await this.useActiveSkills(p);
     let guard = 0;
     while (p.alive && !G.over && !G.frozen && !stalePlayer(p) && guard++ < 60) {
       const act = this.nextAction(p);
@@ -64,6 +105,7 @@ const AI = {
       await this.execAction(p, act);
       await delay(650);
     }
+    await this.useActiveSkills(p);   /* 收尾再决策一轮（出牌受伤后的回血等） */
   },
 
   async execAction(p, act) {
@@ -73,15 +115,25 @@ const AI = {
       const virt = { ...c1, name: '杀', nature: 'normal', cat: 'basic', equipSub: null };
       log(`${pName(p)} 发动【丈八蛇矛】：将两张手牌当【杀】使用。`, 'weapon');
       p.shaUsed++;
+      p.shaThisTurn = true;
       await useSha(p, virt, act.targets, { drunk: p.drunk });
       return;
     }
-    await playCard(p, act.card, act.targets || [], act.extra || {});
+    /* AI 出装备牌必为装备意图：强制按原牌结算，防奇袭转化劫持（用黑装备当拆桥仅限人类操作） */
+    await playCard(p, act.card, act.targets || [],
+      act.card.cat === 'equip' ? { ...(act.extra || {}), asOverride: null } : (act.extra || {}));
   },
 
   nextAction(p) {
     const hand = p.hand;
-    const find = name => hand.find(c => c.name === name);
+    /* 转化感知查找：会被转化技改为其他牌名的（如奇袭把黑色南蛮转为过河拆桥），
+     * 不能按本名分支决策——AOE/全场牌按无目标打出会在单目标结算时 pName(undefined) 崩溃 */
+    const find = name => {
+      const c = hand.find(x => x.name === name);
+      if (!c) return null;
+      const as = convertedAs(p, c);
+      return (as == null || as === name) ? c : null;
+    };
     const W = this.W;
     /* 非"疑似队友"角色（敌 + 中立）：锦囊试探与拉牌差的对象 */
     const notAllies = () => alivePlayers().filter(q => q !== p && !isAlly(p, q));
@@ -90,8 +142,18 @@ const AI = {
     const wz = find('无中生有');
     if (wz) return { kind: 'play', card: wz, targets: [] };
 
-    /* 2. 拉牌差锦囊：过河拆桥（解除己方判定区威胁优先）→ 顺手牵羊 */
-    const chai = find('过河拆桥');
+    /* 2. 拉牌差锦囊：过河拆桥（解除己方判定区威胁优先）→ 顺手牵羊；奇袭（甘宁）：低价值黑牌当拆桥 */
+    const pickChaiCard = () => {
+      const chai = find('过河拆桥');
+      if (chai) return chai;
+      if (hasSkill(p, '奇袭')) {
+        /* 黑 AOE 牌（南蛮/万箭）被奇袭转化后只能当拆桥结算，纳入候选避免弃置浪费 */
+        return hand.find(c => suitColor(c) === 'black' && c.name !== '杀' && c.name !== '无懈可击'
+          && c.cat !== 'equip' && (this.cardValue(c, p) <= 3.5 || c.name === '南蛮入侵' || c.name === '万箭齐发')) || null;
+      }
+      return null;
+    };
+    const chai = pickChaiCard();
     if (chai) {
       const rescue = alivePlayers().filter(q =>
         (q === p || isAlly(p, q)) && q.judgments.some(j => j.name === '乐不思蜀' || j.name === '兵粮寸断'));
@@ -177,9 +239,9 @@ const AI = {
       return { kind: 'play', card: tiesuo, targets: [], extra: { tiesuoMode: 'recast' } };
     }
 
-    /* 6. 杀（酒杀 → 杀 → 丈八蛇矛，每回合限一次，响应不受限） */
+    /* 6. 杀（酒杀 → 杀 → 丈八蛇矛，每回合限一次，响应不受限；龙胆/武圣转化由 pickShaInHand 自动覆盖） */
     const crossbow = p.equips.weapon && p.equips.weapon.name === '诸葛连弩';
-    const canSha = crossbow || p.shaUsed < 1;
+    const canSha = crossbow || p.shaUsed < 1 || hasSkill(p, '咆哮');
     const sha = canSha ? pickShaInHand(p) : null;
     const jiu = find('酒');
     const targets = othersOf(p).filter(t => inShaRange(p, t) && !isAlly(p, t))
@@ -297,6 +359,25 @@ const AI = {
         /* 目标有藤甲时普通杀无效——火焰化价值极高必发动；其余按权重 */
         if (ctx.target && hasArmor(ctx.target, '藤甲')) return true;
         return Math.random() < W.zhuqueProb;
+      case 'tieji': return true;                     /* 马超铁骑：判定免费尝试禁闪 */
+      case 'guicai': return Math.random() < W.guicaiProb;   /* 司马懿鬼才：改判 */
+      case 'fankui': return true;                    /* 司马懿反馈：白拿一张牌 */
+      case 'ganglie': return true;                   /* 来源手牌 ≥ 2 时才会被询问，弃牌优先于受伤 */
+      case 'luoyi': return Math.random() < W.luoyiProb;   /* 许褚裸衣 */
+      case 'keji': return p.hand.length > Math.max(0, p.hp) + 1;   /* 溢出较多才跳过弃牌 */
+      case 'luoshen': return true;                   /* 甄姬洛神：黑色判定循环 */
+      case 'cixiong': return true;                   /* 雌雄双股剑：对异性必发动，白赚摸牌或拆牌 */
+      case 'cixiong-drop': return p.hand.length > 2; /* 手牌充裕时弃牌响应，否则让对方摸 */
+      case 'jianxiong': return true;                 /* 奸雄：白拿造成伤害的牌 */
+      case 'hujia': return isAlly(p, ctx.by) && p.hp > 1;   /* 护驾：主公是友方且非残血时代打闪 */
+      case 'jijiang': return isAlly(p, ctx.by);      /* 激将：主公是友方时代打杀 */
+      case 'hujia-self': return true;                /* AI 主公护驾：请求魏势力代打（成员仍有拒绝权） */
+      case 'jijiang-self': return true;              /* AI 主公激将：请求蜀势力代打 */
+      case 'yaowu': return p.hp <= 2 && p.hp < p.maxHp;   /* 耀武：残血时选回血，否则摸牌 */
+      case 'wangzun': return true;                   /* 妄尊：白摸一张 */
+      case 'tuxi': return p.hand.length <= 2 || alivePlayers().some(q => q !== p && !isAlly(p, q) && q.hand.length >= 3);   /* 突袭：拆敌牌差 */
+      case 'liuli': return p.hand.length >= 2 && !isAlly(p, ctx.user);   /* 流离：有牌可弃且非友方杀才转移 */
+      case 'biyue': return true;                     /* 闭月：白摸一张 */
       default: return false;
     }
   },
@@ -325,16 +406,17 @@ const AI = {
     const wuxie = p.hand.find(c => c.name === '无懈可击');
     if (!wuxie) return null;
     const W = this.W;
-    const harmful = ['乐不思蜀', '兵粮寸断', '闪电', '过河拆桥', '顺手牵羊', '决斗', '借刀杀人', '南蛮入侵', '万箭齐发', '火攻'].includes(ctx.trick.name);
+    const tn = ctx.trickName || ctx.trick.name;   /* 转化技后的显示名（奇袭黑牌当拆桥），反抵时回退实体牌名 */
+    const harmful = ['乐不思蜀', '兵粮寸断', '闪电', '过河拆桥', '顺手牵羊', '决斗', '借刀杀人', '南蛮入侵', '万箭齐发', '火攻'].includes(tn);
 
-    if (ctx.countering || ctx.trick.name === '无懈可击') {
+    if (ctx.countering || tn === '无懈可击') {
       /* 反抵：之前的【无懈可击】保护了某人 */
       if (ctx.target && (ctx.target === p || isAlly(p, ctx.target)) && Math.random() < W.wuxieCounter) return wuxie;
       return null;
     }
     if (!ctx.target) return null;
 
-    if (ctx.trick.name === '无中生有' || ctx.trick.name === '五谷丰登') {
+    if (tn === '无中生有' || tn === '五谷丰登') {
       if (!isAlly(p, ctx.target) && Math.random() < W.wuxieBenefit) return wuxie;
       return null;
     }
@@ -369,12 +451,30 @@ const AI = {
   },
 
   async chooseHandCard(p, ctx) {
+    if (ctx.type === 'guicai-pick') {
+      /* 鬼才改判：选价值最低的手牌 */
+      return p.hand.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
+    }
+    if (ctx.type === 'cixiong-discard') {
+      /* 雌雄双股剑：弃价值最低的手牌 */
+      return p.hand.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
+    }
     if (ctx.type === 'huogong-show') {
       /* 展示价值最低的手牌 */
       return p.hand.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
     }
     if (ctx.type === 'huogong-discard') {
       return ctx.matches.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
+    }
+    if (ctx.type === 'qingnang-cost') {
+      /* 青囊：弃价值最低的手牌 */
+      return p.hand.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
+    }
+    if (ctx.type === 'fanjian-give') {
+      /* 反间：优先给与对方所选花色不同的牌（造成伤害），否则给价值最低 */
+      const diff = ctx.suit ? p.hand.filter(c => c.suit !== ctx.suit) : [];
+      const pool = diff.length ? diff : p.hand;
+      return pool.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
     }
     return null;
   },
@@ -394,11 +494,20 @@ const AI = {
   },
 
   async chooseHandCards(p, ctx) {
+    const keepSorted = () => p.hand.slice()
+      .sort((a, b) => (this.cardValue(a, p) + this.keepBonus(a, p)) - (this.cardValue(b, p) + this.keepBonus(b, p)));
+    if (ctx.type === 'zhiheng') {
+      /* 制衡：手牌 ≥ 4 时弃至剩 3 张（弃保留价值最低者）；否则不发动 */
+      if (p.hand.length < 4) return null;
+      return keepSorted().slice(0, p.hand.length - 3);
+    }
+    if (ctx.type === 'rende-give') {
+      /* 仁德：给出至多 2 张低价值非防御牌（触发回血） */
+      return keepSorted().slice(0, Math.min(2, p.hand.length));
+    }
     const n = ctx.need || 1;
     /* 弃"保留价值"最低的牌：cardValue + keepBonus（危急时防御牌权重陡增） */
-    const sorted = p.hand.slice()
-      .sort((a, b) => (this.cardValue(a, p) + this.keepBonus(a, p)) - (this.cardValue(b, p) + this.keepBonus(b, p)));
-    return sorted.slice(0, n);
+    return keepSorted().slice(0, n);
   },
 
   async chooseCardsFromRegions(p, ctx) {
@@ -431,6 +540,53 @@ const AI = {
       return this.cardValue(c, p);
     };
     return list.slice().sort((a, b) => score(a) - score(b)).slice(0, ctx.need || 1);
+  },
+
+  /* 通用目标代答：multi 为正整数时返回数组，否则返回单个玩家或 null */
+  async chooseTarget(p, ctx) {
+    const cands = (ctx.candidates || []).slice().filter(q => q.alive);
+    if (!cands.length) return ctx.multi ? [] : null;
+    if (ctx.multi) {
+      /* 突袭等多选：手牌最多的优先 */
+      return cands.sort((a, b) => b.hand.length - a.hand.length).slice(0, ctx.multi);
+    }
+    if (ctx.type === 'yiji') {
+      /* 遗计：优先交给主公/疑似队友，无人可选则自己保留 */
+      const allies = cands.filter(q => q !== p && q.identity === 'zhu');
+      return allies.length ? allies[0] : null;
+    }
+    if (ctx.type === 'qingnang-target') {
+      /* 青囊：优先残血的自己/友方 */
+      const pool = cands.filter(q => q === p || isAlly(p, q) || q.hp <= 2);
+      return (pool.length ? pool : cands).sort((a, b) => (a === p ? 9 : a.hp) - (b === p ? 9 : b.hp))[0];
+    }
+    if (ctx.type === 'fanjian-target' || ctx.type === 'lijian-a' || ctx.type === 'lijian-b' || ctx.type === 'liuli-target') {
+      /* 输出/转移类：优先非友方 */
+      const foe = cands.filter(q => !isAlly(p, q))[0];
+      return foe || cands[0];
+    }
+    if (ctx.type === 'rende-target' || ctx.type === 'jieyin-target') {
+      /* 送牌/结姻：优先主公与疑似队友 */
+      const ally = cands.filter(q => isAlly(p, q) || q.identity === 'zhu')[0];
+      return ally || cands[0];
+    }
+    return cands[0];
+  },
+
+  /* 观星：按价值重排，价值高的置顶先摸、差的置底（top 数组末位最先摸，故反序） */
+  async askGuanXing(p, cards) {
+    const sorted = cards.slice().sort((a, b) => this.cardValue(b, p) - this.cardValue(a, p));
+    const topCount = Math.max(1, Math.ceil(cards.length / 2));
+    return { top: sorted.slice(0, topCount).reverse(), bottom: sorted.slice(topCount) };
+  },
+
+  /* 反间：被反间方猜花色（按常见分布加权随机） */
+  async askPickSuit(p, ctx) {
+    const r = Math.random();
+    if (r < 0.32) return 'spade';
+    if (r < 0.58) return 'club';
+    if (r < 0.82) return 'heart';
+    return 'diamond';
   },
 
   async chooseFromPool(p, ctx) {

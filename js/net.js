@@ -66,6 +66,7 @@ const Net = {
     if (this._snapTimer) { clearTimeout(this._snapTimer); this._snapTimer = null; }
     if (this._playTimeout) { clearTimeout(this._playTimeout); this._playTimeout = null; }
     this._boardReady = false;
+    this._heroPicks = null; this._pickTaken = null; this._startHeroId = null;
   },
 
   /* ---------- 界面切换 ---------- */
@@ -177,6 +178,8 @@ const Net = {
       /* 远程成员请求整理手牌：host 代为排序并快照同步回本端 */
       const p = G.players && G.players.find(q => q.memberId === conn._memberId);
       if (p && p.remote) sortHandCards(p);
+    } else if (msg.t === 'pickHero') {
+      this.onPickHeroMsg(conn, msg);
     }
   },
   onAns(qid, value) {
@@ -264,7 +267,7 @@ const Net = {
   },
 
   /* ============================ 开局（host） ============================ */
-  startNetGame() {
+  async startNetGame() {
     const mode = MODES[this.modeKey];
     const ms = this.members.slice();   /* members[0] 恒为房主 */
     if (!mode || ms.length !== mode.players) { alert('当前人数与所选模式不符。'); return; }
@@ -284,15 +287,61 @@ const Net = {
       seats = ms.slice();
       ids = ['zhu', 'fan'];
     }
-    /* 下发开局信息（含各自真实身份） */
+
+    /* ---------- 武将选择阶段：全员互斥选将（变灰同步） ---------- */
+    this._heroPicks = { seats, picks: new Array(seats.length).fill(null), taken: [] };
+    this.sendAll({ t: 'pick-hero', taken: [] });
+    const hostSeat = seats.findIndex(m => m.host);
+    const hostPick = await uiPickHeroDialog(this._heroPicks.taken);
+    if (hostPick) {
+      this._heroPicks.picks[hostSeat] = hostPick;
+      this._heroPicks.taken.push(hostPick);
+      this.sendAll({ t: 'hero-taken', heroId: hostPick, seat: hostSeat });
+    }
+    /* 等待全员选将：掉线者随机分配，90s 超时兜底 */
+    const randomAvail = () => {
+      const pool = HEROES.filter(h => h.ready && !this._heroPicks.taken.includes(h.id));
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null;
+    };
+    const deadline = Date.now() + 90000;
+    while (this._heroPicks.picks.some(x => !x) && Date.now() < deadline) {
+      seats.forEach((m, i) => {
+        if (!m.host && !this._heroPicks.picks[i]) {
+          const conn = this.conns[m.id];
+          if (!conn || !conn.open) {
+            const id = randomAvail();
+            if (id) {
+              this._heroPicks.picks[i] = id;
+              this._heroPicks.taken.push(id);
+              this.sendAll({ t: 'hero-taken', heroId: id, seat: i });
+            }
+          }
+        }
+      });
+      await delay(300);
+    }
+    this._heroPicks.picks.forEach((x, i) => {
+      if (!x) {
+        const id = randomAvail();
+        if (id) {
+          this._heroPicks.picks[i] = id;
+          this._heroPicks.taken.push(id);
+          this.sendAll({ t: 'hero-taken', heroId: id, seat: i });
+        }
+      }
+    });
+    const heroIds = this._heroPicks.picks.slice();
+    this._heroPicks = null;
+
+    /* 下发开局信息（含各自真实身份与武将） */
     seats.forEach((m, i) => {
-      if (m.host) { this._myStart = { seat: i, identity: ids[i] }; return; }
+      if (m.host) { this._myStart = { seat: i, identity: ids[i], heroId: heroIds[i] }; return; }
       const c = this.conns[m.id];
-      if (c && c.open) c.send({ t: 'start', modeKey: this.modeKey, yourSeat: i, identity: ids[i] });
+      if (c && c.open) c.send({ t: 'start', modeKey: this.modeKey, yourSeat: i, identity: ids[i], heroId: heroIds[i] });
     });
     this.inGame = true;
     const netSeats = seats.map((m, i) => ({
-      name: m.name, memberId: m.host ? null : m.id, remote: !m.host, identity: ids[i],
+      name: m.name, memberId: m.host ? null : m.id, remote: !m.host, identity: ids[i], heroId: heroIds[i],
     }));
     this.showScreen('screen-game');
     wuguHide();   /* 清理上一局可能残留的亮牌区 */
@@ -306,9 +355,59 @@ const Net = {
     newGame(this.modeKey, null, netSeats);
     if (this._myStart) {
       Bridge.appendLog(`你的座位：${this._myStart.seat + 1}号位，你的身份：${IDENTITY[this._myStart.identity].name}。`, 'sys');
+      if (this._myStart.heroId && heroById(this._myStart.heroId)) Bridge.appendLog(`你的武将：${heroById(this._myStart.heroId).name}（体力 ${heroById(this._myStart.heroId).hp}）。`, 'sys');
       this._myStart = null;
     }
     buildBoard();
+  },
+
+  /* ---------- host：成员选将回传 ---------- */
+  onPickHeroMsg(conn, msg) {
+    const hp = this._heroPicks;
+    const h = msg.heroId ? heroById(msg.heroId) : null;
+    const seat = hp ? hp.seats.findIndex(m => m.id === conn._memberId) : -1;
+    if (!hp || !h || !h.ready || seat < 0) {
+      if (conn.open) conn.send({ t: 'toast', text: '选将无效，请重试' });
+      return;
+    }
+    if (hp.picks[seat]) {
+      if (conn.open) conn.send({ t: 'toast', text: '你已选择过武将' });
+      return;
+    }
+    if (hp.taken.includes(msg.heroId)) {
+      /* 并发抢占：先广播最新灰名单，再令其重选 */
+      this.sendAll({ t: 'hero-taken', heroId: msg.heroId, seat: -1 });
+      if (conn.open) conn.send({ t: 'pick-reject', heroId: msg.heroId });
+      return;
+    }
+    hp.picks[seat] = msg.heroId;
+    hp.taken.push(msg.heroId);
+    this.sendAll({ t: 'hero-taken', heroId: msg.heroId, seat });
+  },
+
+  /* ---------- client：选将阶段 ---------- */
+  onPickHeroStart(msg) {
+    this._pickTaken = msg.taken || [];
+    closeModal();
+    uiPickHeroDialog(this._pickTaken).then(heroId => {
+      if (heroId) {
+        this.send({ t: 'pickHero', heroId });
+        toastMsg('已选择，等待其他玩家选择武将…');
+      } else {
+        this.onPickHeroStart(msg);   /* 联机选将必须完成：取消后重新弹出选将窗 */
+      }
+    });
+  },
+  onHeroTaken(msg) {
+    if (this._pickTaken && !this._pickTaken.includes(msg.heroId)) {
+      this._pickTaken.push(msg.heroId);
+      window.dispatchEvent(new Event('sgs-heroes-update'));   /* 选将窗监听自动重绘灰名单 */
+    }
+  },
+  onPickReject(msg) {
+    const nm = heroById(msg.heroId);
+    toastMsg(`${nm ? nm.name : '该武将'} 已被其他玩家选择，请重新选择。`);
+    this.onPickHeroStart({ taken: this._pickTaken || [] });
   },
 
   /* ---------- host：状态快照 ---------- */
@@ -323,8 +422,13 @@ const Net = {
         idx: p.idx, name: p.name, hp: p.hp, maxHp: p.maxHp, alive: p.alive,
         revealed: p.revealed, chained: p.chained,
         identity: (p.revealed || p.idx === youIdx) ? p.identity : null,
+        heroId: p.heroId || null,
         handCount: p.hand.length,
         hand: p.idx === youIdx ? p.hand.map(cardNetDef) : [],
+        /* 主动技 used 标记：客户端镜像的 activeSkillsOf 依赖它计算按钮可用性 */
+        zhiHengUsed: !!p.zhiHengUsed, qingNangUsed: !!p.qingNangUsed,
+        jieYinUsed: !!p.jieYinUsed, liJianUsed: !!p.liJianUsed, fanJianUsed: !!p.fanJianUsed,
+        rendeCount: p.rendeCount || 0, rendeHealed: !!p.rendeHealed,
         judgments: p.judgments.map(cardNetDef),
         equips: {
           weapon: p.equips.weapon ? cardNetDef(p.equips.weapon) : null,
@@ -396,7 +500,7 @@ const Net = {
     const promise = this.askRemote(p, {
       kind: 'wuxie',
       userIdx: ctx.user ? ctx.user.idx : null,
-      trickName: ctx.trick ? ctx.trick.name : '',
+      trickName: ctx.trickName || (ctx.trick ? ctx.trick.name : ''),   /* 转化技后的显示名（奇袭黑牌当拆桥），远程客户端弹窗用 */
       targetIdx: ctx.target ? ctx.target.idx : null,
       countering: !!ctx.countering,
     }).then(uid => uid == null ? null : (p.hand.find(c => c.uid === uid) || null));
@@ -425,8 +529,11 @@ const Net = {
         self._pendingPlay = null;
         if (!act || act.end) break;
         if (act.sheMao) { await self.execSheMaoAct(p, act, conn); continue; }
-        const card = p.hand.find(c => c.uid === act.card);
-        if (!card) { conn.send({ t: 'toast', text: '手牌已变化，请重新选择' }); continue; }
+        if (act.skill) { await self.execSkillAct(p, act, conn); continue; }   /* 远程主动技请求 */
+        /* 手牌或装备区（奇袭：装备区黑色牌当拆桥）中查找该 uid */
+        const card = p.hand.find(c => c.uid === act.card)
+          || [p.equips.weapon, p.equips.armor, p.equips.horseP, p.equips.horseM].find(c => c && c.uid === act.card);
+        if (!card) { conn.send({ t: 'toast', text: '牌已变化，请重新选择' }); continue; }
         const pb = playability(p, card);
         if (!pb.ok) { conn.send({ t: 'toast', text: pb.why }); continue; }
         let targets = [];
@@ -447,7 +554,7 @@ const Net = {
           }
         } else if (pb.mode === 'tiesuo') {
           const sel = (act.targets || []).map(i => G.players[i]).filter(Boolean);
-          if ((act.extra && act.extra.tiesuoMode === 'use') &&
+          if ((act.extra || {}).tiesuoMode !== 'recast' &&
             (sel.length < 1 || sel.length > 2 || !sel.every(t => t.alive))) {
             conn.send({ t: 'toast', text: '连环目标不合法' }); continue;
           }
@@ -461,7 +568,7 @@ const Net = {
     if (!p.equips.weapon || p.equips.weapon.name !== '丈八蛇矛') return;
     if (p.equips.weapon.name !== '诸葛连弩' && p.shaUsed >= 1) return;
     const costs = (act.sheMao || []).map(uid => p.hand.find(c => c.uid === uid)).filter(Boolean);
-    const ts = (act.targets || []).map(i => G.players[i]).filter(t => t && t.alive && inShaRange(p, t));
+    const ts = (act.targets || []).map(i => G.players[i]).filter(t => t && t.alive && t !== p && inShaRange(p, t));   /* 不能指定自己 */
     if (costs.length !== 2 || costs[0] === costs[1] || ts.length !== 1) {
       if (conn) conn.send({ t: 'toast', text: '【丈八蛇矛】使用条件不满足' });
       return;
@@ -472,6 +579,20 @@ const Net = {
     log(`${pName(p)} 发动【丈八蛇矛】：将两张手牌当【杀】使用。`, 'weapon');
     p.shaUsed++;
     await useSha(p, virt, ts, { drunk: p.drunk });
+  },
+
+  /* 远程主动技：客户端请求发动，host 校验后执行引擎技能函数——
+   * 内部的选牌/选目标经远程询问桥（askRemote）回到客户端弹窗，结算后快照同步 */
+  async execSkillAct(p, act, conn) {
+    const name = act.skill;
+    const fn = { '制衡': doZhiHeng, '苦肉': doKuRou, '青囊': doQingNang, '结姻': doJieYin,
+      '离间': doLiJian, '反间': doFanJian, '仁德': doRenDe }[name];
+    if (!fn || !activeSkillsOf(p).includes(name)) {   /* activeSkillsOf 校验 used/手牌/目标条件，防连点与伪造请求 */
+      if (conn && conn.open) conn.send({ t: 'toast', text: `【${name}】当前不可发动` });
+      return;
+    }
+    await fn(p);
+    this.broadcastSnap();   /* 立即同步 used 标记/手牌变化，避免客户端按钮状态滞后 */
   },
 
   /* ============================ client：加入与镜像 ============================ */
@@ -490,12 +611,21 @@ const Net = {
       case 'room-full': alert('房间已满（最多 8 人）。'); this.leaveRoom(); break;
       case 'start': this.onStart(msg); break;
       case 'snap': this.applySnap(msg); break;
+      case 'pick-hero': this.onPickHeroStart(msg); break;
+      case 'hero-taken': this.onHeroTaken(msg); break;
+      case 'pick-reject': this.onPickReject(msg); break;
       case 'log': if (this.inGame && !G.frozen) Bridge.appendLog(String(msg.msg).replace(/（你）/g, ''), msg.cls); break;
       case 'ask': this.handleAsk(msg); break;
       case 'toast': toastMsg(msg.text); break;
       case 'close-modal':
         closeModal();
-        /* host 侧超时放弃时同步撤销亮牌区点选态 */
+        /* host 侧超时放弃时同步撤销手牌区点选与亮牌区点选态 */
+        if (UIState.pick && UIState.pick._resolve) {
+          const rp = UIState.pick._resolve;
+          UIState.pick = null;
+          showPickHint('');
+          rp(null);
+        }
         if (this._poolWait) { this._poolWait = null; renderWuguBoard(); }
         break;
       case 'wugu':
@@ -517,6 +647,7 @@ const Net = {
     const wasGame = this.inGame;
     this.reset();
     G.frozen = true;
+    closeModal();   /* 选将窗等残留弹窗清理 */
     alert(wasGame ? '与房主的连接断开，本局结束。' : '与房主的连接断开。');
     this.showScreen('screen-mode');
   },
@@ -524,6 +655,7 @@ const Net = {
   onStart(msg) {
     this.clientMode = true; this.inGame = true;
     this._startIdentity = msg.identity || null;
+    this._startHeroId = msg.heroId || null;
     this._boardReady = false;
     this._playQid = null;
     G.frozen = true;   /* 冻结本地可能残留的单机局 */
@@ -553,13 +685,14 @@ const Net = {
     G.players = snap.players.map((pd, i) => {
       const old = prev && prev[i] && prev[i].idx === pd.idx ? prev[i] : null;
       const q = old || {
-        idx: pd.idx, name: pd.name,
+        idx: pd.idx, name: pd.name, heroId: pd.heroId || null,
         judgments: [], chained: false, hand: [],
         equips: { weapon: null, armor: null, horseP: null, horseM: null },
         shaUsed: 0, drunk: false, drunkUsed: false,
         skipDraw: false, skipPlay: false, firstDrawDone: false,
       };
       q.idx = pd.idx; q.name = pd.name;
+      q.heroId = pd.heroId || null;   /* 武将名（座位框/日志以武将名称呼） */
       q.identity = pd.identity; q.revealed = pd.revealed;
       q.maxHp = pd.maxHp; q.hp = pd.hp; q.alive = pd.alive; q.chained = pd.chained;
       q.handCount = pd.handCount;
@@ -572,15 +705,25 @@ const Net = {
         horseM: pd.equips.horseM ? { ...pd.equips.horseM } : null,
       };
       q.isHuman = pd.idx === snap.you;
+      /* 主动技 used 标记随快照同步（回合开始由 host 重置后自动恢复按钮） */
+      q.zhiHengUsed = !!pd.zhiHengUsed; q.qingNangUsed = !!pd.qingNangUsed;
+      q.jieYinUsed = !!pd.jieYinUsed; q.liJianUsed = !!pd.liJianUsed; q.fanJianUsed = !!pd.fanJianUsed;
+      q.rendeCount = pd.rendeCount || 0; q.rendeHealed = !!pd.rendeHealed;
       return q;
     });
     UIState.human = G.players[snap.you] || null;
     G.frozen = false;
     UIState.busy = false;
-    /* 进行中的目标选择随快照重置 */
+    /* 进行中的目标选择/手牌区点选随快照重置 */
     if (UIState.targeting && UIState.targeting._resolve) {
       const r = UIState.targeting._resolve;
       UIState.targeting = null; r(null);
+    }
+    if (UIState.pick && UIState.pick._resolve) {
+      const r = UIState.pick._resolve;
+      UIState.pick = null;
+      showPickHint('');
+      r(null);
     }
     resetSelection();
     if (first) {
@@ -589,7 +732,9 @@ const Net = {
       if (this._startIdentity) {
         Bridge.appendLog(`【${G.mode.name}】联机对局开始！（房主运行引擎，你通过快照同步）`, 'sys');
         Bridge.appendLog(`你的座位：${snap.you + 1}号位，你的身份：${IDENTITY[this._startIdentity].name}。`, 'sys');
+        if (this._startHeroId && heroById(this._startHeroId)) Bridge.appendLog(`你的武将：${heroById(this._startHeroId).name}（体力 ${heroById(this._startHeroId).hp}）。`, 'sys');
         this._startIdentity = null;
+        this._startHeroId = null;
       }
     }
     updateAll();
@@ -622,6 +767,9 @@ const Net = {
           case 'handN': value = await this.uiChooseHandCards(msg); break;
           case 'region': value = await this.uiChooseRegion(msg); break;
           case 'pool': value = await this.uiChoosePool(msg); break;
+          case 'target': value = await this.uiAskTarget(msg); break;
+          case 'suit': value = await this.uiAskSuit(msg); break;
+          case 'guanxing': value = await this.uiGuanXing(msg); break;
         }
       } catch (e) { console.error(e); value = null; }
       this.send({ t: 'ans', qid, value });
@@ -634,6 +782,19 @@ const Net = {
       bagua: { title: '是否发动【八卦阵】判定？', yes: '发动判定', no: '不发动' },
       guanshifu: { title: '【贯石斧】', yes: '弃两张牌，强制命中', no: '放弃' },
       hanbing: { title: '【寒冰剑】', yes: '防止伤害，改为弃置其两张牌', no: '正常造成伤害' },
+      cixiong: { title: '【雌雄双股剑】', yes: '发动（令其弃牌或你摸牌）', no: '不发动' },
+      'cixiong-drop': { title: '【雌雄双股剑】', yes: '弃置一张手牌', no: '令对方摸一张牌' },
+      jianxiong: { title: '【奸雄】', yes: '获得造成伤害的牌', no: '放弃' },
+      kurou: { title: '【苦肉】', yes: '失去 1 点体力，摸两张牌', no: '不发动' },
+      hujia: { title: '【护驾】', yes: '打出【闪】护驾', no: '不打出' },
+      jijiang: { title: '【激将】', yes: '打出【杀】激将', no: '不打出' },
+      'hujia-self': { title: '【护驾】（主公技）', yes: '请求魏势力角色代打【闪】', no: '不发动' },
+      'jijiang-self': { title: '【激将】（主公技）', yes: '请求蜀势力角色代打【杀】', no: '不发动' },
+      yaowu: { title: '【耀武】', yes: '回复 1 点体力', no: '改为摸一张牌' },
+      wangzun: { title: '【妄尊】', yes: '摸一张牌（主公手牌上限-1）', no: '不发动' },
+      tuxi: { title: '【突袭】', yes: '放弃摸牌，改为获得手牌', no: '正常摸牌' },
+      liuli: { title: '【流离】', yes: '弃牌转移【杀】', no: '不转移' },
+      biyue: { title: '【闭月】', yes: '摸一张牌', no: '不发动' },
     };
     const l = labels[msg.type] || { title: msg.prompt, yes: '确认', no: '取消' };
     return await showModal({
@@ -641,6 +802,32 @@ const Net = {
       buttons: [{ label: l.yes, value: true, primary: true }, { label: l.no, value: false }],
     }) === true;
   },
+  /* 远程目标点选（青囊/结姻/离间/反间/仁德等）：候选发 idx 列表，本端座位点选后回传 idx 数组 */
+  async uiAskTarget(msg) {
+    const cands = (msg.cands || []).map(i => G.players[i]).filter(q => q && q.alive);
+    if (!cands.length) return null;
+    const ts = await pickTargetsInteractive({
+      candidates: cands, min: 1, max: msg.multi || 1,
+      hint: msg.prompt || '请点击座位选择目标',
+    });
+    if (!ts || !ts.length) return null;
+    return ts.map(x => x.idx);
+  },
+
+  /* 远程花色选择（反间目标）：与本地弹窗同文案 */
+  async uiAskSuit(msg) {
+    return await showModal({
+      title: '【反间】：选择花色',
+      prompt: msg.prompt || '',
+      buttons: [
+        { label: '♠ 黑桃', value: 'spade', primary: true },
+        { label: '♥ 红桃', value: 'heart' },
+        { label: '♣ 梅花', value: 'club' },
+        { label: '♦ 方块', value: 'diamond' },
+      ],
+    });
+  },
+
   async uiAskSave(msg) {
     const buttons = [];
     if (msg.peach) buttons.push({ label: '使用【桃】救 ' + msg.targetName, value: 'peach', primary: true });
@@ -682,36 +869,78 @@ const Net = {
     }) === true;
   },
   async uiChooseHandCard(msg) {
-    const r = await showModal({
-      title: msg.type === 'huogong-show' ? '【火攻】：展示手牌' : '【火攻】：弃置同花色手牌',
-      prompt: msg.prompt,
-      cards: (msg.cards || []).map(d => ({ card: d })),
-      buttons: msg.type === 'huogong-show' ? [] : [{ label: '放弃（不弃牌）', value: null }],
+    /* 手牌区点选：msg.cards 的 uid 匹配本端镜像手牌，点击后回传 uid（火攻展示不可取消） */
+    const me = UIState.human;
+    if (!me) return null;
+    const cands = (msg.cards || []).map(d => me.hand.find(c => c.uid === d.uid)).filter(Boolean);
+    if (!cands.length) return null;
+    const titles = {
+      'huogong-show': '【火攻】：请点击展示一张手牌',
+      'huogong-discard': '【火攻】：请点击弃置一张同花色手牌',
+      'guicai-pick': '【鬼才】：请点击一张手牌替换判定',
+      'cixiong-discard': '【雌雄双股剑】：请点击弃置一张手牌',
+      'qingnang-cost': '【青囊】：请点击弃置一张手牌',
+      'fanjian-give': '【反间】：请点击选择给予的手牌',
+    };
+    const r = await pickHandCards({
+      cards: cands, min: 1, max: 1,
+      prompt: titles[msg.type] || msg.prompt || '请选择一张手牌',
+      allowCancel: msg.type !== 'huogong-show',
     });
-    return r && r.card ? r.card.uid : null;
+    return r && r.length ? r[0].uid : null;
   },
   async uiChooseHandCards(msg) {
-    const r = await showModal({
-      title: '请选择手牌', prompt: msg.prompt,
-      cards: (msg.cards || []).map(d => ({ card: d })),
-      multiSelect: true, need: msg.need,
-      buttons: [{ label: `确认（选满 ${msg.need} 张后可用）`, value: '__pick', primary: true, disabled: true }],
+    /* 手牌区点选：need 张选满自动确认；min 任意张语义需点确认；discard-phase 无取消 */
+    const me = UIState.human;
+    if (!me) return null;
+    const cands = (msg.cards || []).map(d => me.hand.find(c => c.uid === d.uid)).filter(Boolean);
+    if (!cands.length) return null;
+    const min = msg.min != null ? msg.min : msg.need;
+    const r = await pickHandCards({
+      cards: cands,
+      min: min != null ? min : 1,
+      max: msg.need != null ? msg.need : cands.length,
+      prompt: msg.prompt || '请选择手牌',
+      allowCancel: msg.cancel !== false,
     });
-    return r ? r.map(x => x.card.uid) : null;
+    return r ? r.map(c => c.uid) : null;
   },
   async uiChooseRegion(msg) {
-    const r = await showModal({
+    const items = msg.items || [];
+    if (!items.length) return null;
+    /* 自己的区域（手牌+装备区，无背面牌）：手牌区点选；他人的牌（背面）/判定区保留弹窗 */
+    const me = UIState.human;
+    if (!msg.ownerName && me && items.every(it => !it.hidden && it.def)) {
+      const handCands = [], eqCands = [];
+      items.forEach(it => {
+        const card = me.hand.find(c => c.uid === it.def.uid);
+        if (card) { handCands.push(card); return; }
+        const eq = [me.equips.weapon, me.equips.armor, me.equips.horseP, me.equips.horseM].find(c => c && c.uid === it.def.uid);
+        if (eq) eqCands.push(eq);
+      });
+      const need = msg.need || 1;
+      if (handCands.length + eqCands.length === items.length) {
+        const r = await pickHandCards({
+          cards: handCands, equips: eqCands, min: need, max: need,
+          prompt: msg.prompt || '请点击选择要弃置的牌',
+          allowCancel: true,
+        });
+        if (!r) return null;
+        return r.map(c => items.findIndex(it => it.def && it.def.uid === c.uid)).filter(i => i >= 0);
+      }
+    }
+    const r2 = await showModal({
       title: msg.type === 'takeFrom' ? '获得一张牌' : '选择要弃置的牌',
       prompt: msg.prompt + (msg.ownerName ? `（目标：${msg.ownerName}）` : ''),
-      cards: (msg.items || []).map((it, i) => ({ card: it.def, hidden: it.hidden, label: it.label, _i: i })),
+      cards: items.map((it, i) => ({ card: it.def, hidden: it.hidden, label: it.label, _i: i })),
       multiSelect: msg.need > 1,
       need: msg.need,
       buttons: msg.type === 'discard2'
         ? [{ label: '确认（选满后可用）', value: '__pick', primary: true, disabled: true }, { label: '取消', value: null }]
         : [{ label: '确认（选满后可用）', value: '__pick', primary: true, disabled: true }],
     });
-    if (!r) return null;
-    return Array.isArray(r) ? r.map(x => x._i) : r._i;
+    if (!r2) return null;
+    return Array.isArray(r2) ? r2.map(x => x._i) : r2._i;
   },
   async uiChoosePool(msg) {
     /* 首选中央亮牌区点选（wugu 广播已先渲染全部候选牌）；亮牌区缺失时兜底弹窗 */
@@ -727,6 +956,14 @@ const Net = {
       buttons: [],
     });
     return r && r.card ? r.card.uid : null;
+  },
+  async uiGuanXing(msg) {
+    /* 观星（诸葛亮）：同款官方风弹窗（摘要牌直接渲染），点击切换顶/底，30s 自动提交；
+     * 回传 {top:[uids], bottom:[uids]}，host 端按 uid 映射回实体牌 */
+    const cards = msg.cards || [];
+    if (!cards.length) return null;
+    const r = await openGuanXingDialog(cards, 30);
+    return { top: r.top.map(c => c.uid), bottom: r.bottom.map(c => c.uid) };
   },
 
   onGameOver(msg) {

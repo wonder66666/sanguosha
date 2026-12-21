@@ -48,9 +48,14 @@ async function enterMode(modeKey) {
 }
 
 /* ------------------------- 开局 ------------------------- */
-function startGame(modeKey, identity) {
+async function startGame(modeKey, identity, heroId) {
   /* 训练中禁止开新对局：避免冻结/重置训练局与权重进化过程 */
   if (window.TRAIN && TRAIN.running) { alert('AI 正在自训练中，请等待训练完成后再开始对局。'); return; }
+  /* 选将：未指定武将时（进入模式/重开）弹出选将窗，AI 互斥随机分配其余武将 */
+  if (heroId === undefined) {
+    heroId = await uiPickHeroDialog([]);
+    if (!heroId) return;   /* 点「取消」：退出开局，留在选场界面 */
+  }
   G.frozen = true;   /* 若有旧局在跑，先冻结其日志与决策（newGame 会解除） */
   const rb = document.getElementById('btn-restart');
   if (rb) rb.disabled = false;   /* 恢复重开按钮（终局面板曾禁用它） */
@@ -71,7 +76,7 @@ function startGame(modeKey, identity) {
   resetSelection();
   closeModal();
 
-  newGame(modeKey, identity);  /* 引擎创建玩家后自动设置 UIState.human */
+  newGame(modeKey, identity, null, heroId);   /* 引擎创建玩家后自动设置 UIState.human */
   buildBoard();
 }
 
@@ -92,7 +97,14 @@ function backToModeSelect() {
 
 /* ------------------------- 事件接线 ------------------------- */
 function init() {
+  document.getElementById('btn-heroes').addEventListener('click', openHeroesPanel);
+  document.getElementById('btn-heroes-back').addEventListener('click', () => {
+    document.getElementById('screen-heroes').classList.add('hidden');
+    document.getElementById('screen-mode').classList.remove('hidden');
+  });
   document.getElementById('btn-confirm').addEventListener('click', confirmPlay);
+  /* 窗口尺寸变化：座位椭圆布局重算（防多人场重叠） */
+  window.addEventListener('resize', () => { if (typeof layoutSeats === 'function') layoutSeats(); });
   document.getElementById('btn-cancel').addEventListener('click', () => {
     resetSelection();
     updateAll();

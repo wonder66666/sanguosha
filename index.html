@@ -15,12 +15,25 @@
     <h1>三 国 杀</h1>
     <div class="mode-sub">军争牌堆 160 张 · 单挑 / 排位 / 身份场 · 对战 AI</div>
     <div class="mode-head-btns">
+      <button id="btn-heroes">🛡 武将图鉴</button>
       <button id="btn-rules-mode">📖 规则说明</button>
       <button id="btn-train">🤖 AI 自训练</button>
       <button id="btn-online">🌐 多人联机</button>
     </div>
   </div>
   <div id="mode-cards"></div>
+</div>
+
+<!-- ===================== 武将图鉴 ===================== -->
+<div id="screen-heroes" class="screen hidden">
+  <div class="mode-head">
+    <h1>武 将 图 鉴</h1>
+    <div class="mode-sub">标准包 · 27 名 · 点击原画查看技能详情</div>
+    <div class="mode-head-btns">
+      <button id="btn-heroes-back">返回主页</button>
+    </div>
+  </div>
+  <div id="heroes-list" class="heroes-list"></div>
 </div>
 
 <!-- ===================== 联机大厅 ===================== -->
@@ -123,6 +136,7 @@
 <div id="modal-root" class="overlay hidden"></div>
 
 <script src="js/cards.js"></script>
+<script src="js/heroes.js"></script>
 <script src="js/modes.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/engine.js"></script>

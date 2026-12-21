@@ -137,34 +137,105 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   pointer-events: none;
 }
 
-/* ---------- 座位 ---------- */
+/* 桌面中央图腾水印 */
+.totem {
+  position: absolute;
+  left: 50%; top: 46%;
+  transform: translate(-50%, -50%);
+  width: min(430px, 52vmin);
+  height: min(430px, 52vmin);
+  pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1;
+}
+.totem-ring {
+  position: absolute; inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(217,164,65,.10);
+  box-shadow: inset 0 0 60px rgba(217,164,65,.05), 0 0 80px rgba(0,0,0,.3);
+}
+.totem-ring.r2 { inset: 28px; border-width: 1px; border-color: rgba(217,164,65,.07); }
+.totem-char {
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: min(240px, 30vmin);
+  font-weight: 900;
+  color: rgba(0,0,0,.15);
+  text-shadow: 0 0 1px rgba(217,164,65,.08);
+  user-select: none;
+}
+/* 底部上浮金烬 */
+.embers { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.embers i {
+  position: absolute;
+  bottom: -14px;
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,200,110,.9), rgba(255,140,50,.3) 60%, transparent);
+  filter: blur(.4px);
+  animation: emberRise 8s linear infinite;
+  opacity: 0;
+}
+.embers i:nth-child(1) { left: 7%; animation-delay: 0s; }
+.embers i:nth-child(2) { left: 22%; animation-delay: 2.4s; width: 3px; height: 3px; }
+.embers i:nth-child(3) { left: 41%; animation-delay: 1.2s; }
+.embers i:nth-child(4) { left: 58%; animation-delay: 3.8s; width: 4px; height: 4px; }
+.embers i:nth-child(5) { left: 76%; animation-delay: .5s; }
+.embers i:nth-child(6) { left: 91%; animation-delay: 4.9s; width: 3px; height: 3px; }
+@keyframes emberRise {
+  0% { transform: translateY(0) translateX(0); opacity: 0; }
+  10% { opacity: .85; }
+  70% { opacity: .5; }
+  100% { transform: translateY(-90vh) translateX(22px); opacity: 0; }
+}
+
+/* ---------- 座位（官方风竖立绘卡） ---------- */
 .seat {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--seat-scale, 1));   /* 多人场动态缩放（layoutSeats 设置） */
   cursor: pointer;
   transition: filter .2s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .seat-box {
-  width: 168px;
-  background: linear-gradient(165deg, rgba(52,42,30,.95), rgba(30,23,15,.96));
-  border: 1px solid var(--line);
+  width: 122px;
+  height: 164px;
+  position: relative;
   border-radius: 10px;
-  padding: 8px 10px;
-  box-shadow: 0 3px 14px rgba(0,0,0,.5);
+  overflow: hidden;
+  border: 1px solid #6b5637;
+  background: linear-gradient(165deg, #3a2f22, #241b11);
+  box-shadow: 0 4px 14px rgba(0,0,0,.55);
   transition: border-color .15s, box-shadow .15s;
+}
+.hero-art {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: 50% 15%;
+  background-color: #1a140c;
+  transition: filter .15s;
+}
+.hero-art::after {   /* 顶部/底部渐暗，衬托徽章、竖名与体力 */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.34) 0%, transparent 32%, transparent 60%, rgba(10,6,2,.86) 100%);
+  pointer-events: none;
 }
 .seat.active .seat-box {
   border-color: var(--gold);
-  box-shadow: 0 0 16px rgba(217,164,65,.4), 0 3px 14px rgba(0,0,0,.5);
+  box-shadow: 0 0 18px rgba(217,164,65,.45), 0 4px 14px rgba(0,0,0,.55);
 }
 .seat.targetable .seat-box {
   border: 1px dashed #64c274;
-  box-shadow: 0 0 12px rgba(100,194,116,.35);
+  box-shadow: 0 0 14px rgba(100,194,116,.4);
 }
-.seat.targetable:hover .seat-box { background: rgba(80,120,80,.28); }
+.seat.targetable:hover .hero-art { filter: brightness(1.25) saturate(1.1); }
 .seat.targeted .seat-box {
   border: 1px solid #e06a55;
-  box-shadow: 0 0 14px rgba(224,106,85,.45);
+  box-shadow: 0 0 16px rgba(224,106,85,.5);
 }
 .seat.dead { filter: grayscale(.9) brightness(.55); }
 .seat.dead .seat-box { opacity: .75; }
@@ -180,8 +251,45 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   100% { filter: none; }
 }
 
-.seat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.seat-name { font-size: 14px; font-weight: bold; }
+/* 势力圆章：魏蓝 / 蜀红 / 吴绿 / 群灰 */
+.kd-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 13px;
+  font-weight: 900;
+  color: #f6ecd6;
+  border: 1px solid;
+  box-shadow: 0 1px 4px rgba(0,0,0,.7);
+  flex: none;
+}
+.kd-badge.k-wei { background: radial-gradient(circle at 35% 30%, #3f74ad, #1d3a5e); border-color: #85b3e0; }
+.kd-badge.k-shu { background: radial-gradient(circle at 35% 30%, #b83a2c, #6e1f16); border-color: #e0705f; }
+.kd-badge.k-wu  { background: radial-gradient(circle at 35% 30%, #3a8a4e, #1c5229); border-color: #7fc794; }
+.kd-badge.k-qun { background: radial-gradient(circle at 35% 30%, #7a6c56, #453d30); border-color: #a89b83; }
+.seat-box .kd-badge { position: absolute; left: 5px; top: 5px; z-index: 3; }
+
+/* 竖排武将名 */
+.hero-vname {
+  position: absolute;
+  left: 6px;
+  top: 34px;
+  writing-mode: vertical-rl;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #fff;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  max-height: 92px;
+  overflow: hidden;
+  z-index: 3;
+}
+.id-slot { position: absolute; right: 5px; top: 5px; z-index: 4; }
 .id-badge {
   font-size: 11px;
   padding: 1px 7px;
@@ -190,34 +298,200 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   color: var(--text-dim);
   white-space: nowrap;
 }
-.id-badge.unknown { color: #9aa0a6; border-color: #6b7280; border-style: dashed; }   /* 未知身份：中性灰 */
+.id-badge.unknown { color: #b9bec4; border-color: #6b7280; border-style: dashed; background: rgba(10,6,2,.7); }   /* 未知身份：中性灰 */
+/* 推测身份章（身份场点击「身份？」标记，仅自己可见）：身份色虚线框，悬停提示可改 */
+.id-badge.guess { border-style: dashed; background: rgba(10,6,2,.55); cursor: pointer; }
+.id-badge.guessable { cursor: pointer; }
+.id-badge.guessable:hover { color: #ffe9c0; border-color: #d9a441; }
 .id-badge.big { font-size: 14px; padding: 2px 12px; }
-.seat-hp { margin-top: 4px; font-size: 13px; letter-spacing: 1px; }
-.hearts { color: #e05a50; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
-.hp-num { color: var(--text-dim); font-size: 12px; margin-left: 4px; }
-.seat-meta { display: none; }
-.seat-eq { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; }
+.id-slot .id-badge { font-size: 10px; padding: 1px 6px; }
+
+/* 手牌数方框（座位左下角）+ 体力球列（右侧，满珠按剩余体力分级变色） */
+.hand-count-box {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  z-index: 3;
+  background: rgba(10,6,2,.82);
+  border: 1px solid var(--gold-dark);
+  border-radius: 4px;
+  padding: 1px 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hc-icon {
+  font-size: 12px;
+  color: #f0d8a8;
+  line-height: 1;
+}
+.hc-num {
+  font-family: Georgia, serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffd97a;
+  text-shadow: 0 1px 2px #000;
+  line-height: 1.2;
+}
+.hp-beads {
+  position: absolute;
+  right: 6px;
+  top: 34px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+}
+.hp-beads .bead {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #b8e8a0, #3f9d55 55%, #1d5c2c);
+  border: 1px solid #2a7a3c;
+  box-shadow: 0 1px 3px rgba(0,0,0,.7), inset 0 0 2px rgba(255,255,255,.5);
+}
+.hp-beads .bead.off {
+  background: radial-gradient(circle at 35% 30%, #4a453c, #26221c 60%);
+  border-color: #3c362c;
+  box-shadow: none;
+}
+/* 体力分级：满珠颜色随剩余体力比例变化（>2/3 绿为默认，1/3~2/3 黄，<1/3 红） */
+.hp-beads.hp-yellow .bead:not(.off) {
+  background: radial-gradient(circle at 35% 30%, #f5e39a, #d9a441 55%, #8a6410);
+  border-color: #a8842e;
+}
+.hp-beads.hp-red .bead:not(.off) {
+  background: radial-gradient(circle at 35% 30%, #f0a8a0, #c23b2e 55%, #7a1d14);
+  border-color: #8e2a20;
+}
+.hp-beads.h { position: static; flex-direction: row; }
+
+/* 号位（卡下）：装备四栏已移入卡内原画下半部 */
+.seat-pos {
+  margin-top: 8px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #e6c988;
+  text-shadow: 0 1px 3px #000;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 16px;
+}
 .chip {
   display: inline-block;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1;
-  padding: 3px 6px;
-  background: rgba(0,0,0,.32);
-  border: 1px solid rgba(255,255,255,.12);
+  padding: 2px 4px;
+  background: rgba(10,6,2,.75);
+  border: 1px solid rgba(255,255,255,.14);
   border-radius: 4px;
   white-space: nowrap;
 }
-.chip.eq-chip { color: #cfe3d0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.chip.eq-chip { color: #cfe3d0; max-width: 56px; overflow: hidden; text-overflow: ellipsis; }
 .chip.chain { color: #7ec8e3; }
 .chip.judge-chip { color: #e8b96a; cursor: default; }
+.chip.judge-chip b { font-weight: 900; font-family: Georgia, serif; font-size: 10px; }
+.chip.judge-chip .sr-red { color: #ff9a85; }
+.chip.judge-chip .sr-black { color: #d8d2c2; }
 .dist-tag {
   font-size: 10px;
-  color: var(--text-dim);
-  background: rgba(0,0,0,.35);
+  color: #d8cba8;
+  background: rgba(10,6,2,.7);
   padding: 1px 5px;
   border-radius: 3px;
+  white-space: nowrap;
 }
-.seat-judge { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; min-height: 18px; }
+/* 装备四栏（官方风）：卡内原画下半部（bottom 26，手牌数方框之上），从上到下 武器/防具/+1马/-1马；
+ * 避开左侧竖排名（left 26）、右侧体力珠列（right 20）与左下角手牌数方框（bottom 5~24） */
+.eq-col {
+  position: absolute;
+  left: 26px;
+  right: 20px;
+  bottom: 26px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.eq-slot {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 15px;
+  padding: 0 4px 0 3px;
+  border-radius: 2px;
+  font-size: 9.5px;
+  color: #e6d5b0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.eq-slot.filled {
+  background: linear-gradient(90deg, rgba(12,7,3,.92), rgba(26,16,8,.85));
+  border: 1px solid rgba(217,164,65,.4);
+  box-shadow: 0 1px 3px rgba(0,0,0,.55);
+}
+.eq-slot.empty {
+  background: rgba(10,6,2,.3);
+  border: 1px dashed rgba(217,164,65,.2);
+  color: rgba(230,213,176,.4);
+}
+.eq-slot.empty i { font-style: normal; font-size: 9px; }
+.eq-slot .sr-red { color: #ff9a85; }
+.eq-slot .sr-black { color: #e6d5b0; }
+/* 判定区延时锦囊横条（官方风：装备栏上方，图标 + 牌名 + 花色点数；left 24 避竖排名、right 18 避体力珠列） */
+.judge-strips {
+  position: absolute;
+  left: 24px;
+  right: 18px;
+  bottom: 94px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.judge-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 15px;
+  padding: 0 3px 0 2px;
+  background: linear-gradient(90deg, rgba(12,7,3,.9), rgba(26,16,8,.82));
+  border: 1px solid rgba(217,164,65,.4);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.55);
+}
+.judge-strip .js-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0,0,0,.8);
+}
+.judge-strip .js-icon.le { background: linear-gradient(180deg, #b23a2c, #7e241a); }   /* 乐不思蜀 */
+.judge-strip .js-icon.bl { background: linear-gradient(180deg, #a8842e, #6e5418); }   /* 兵粮寸断 */
+.judge-strip .js-icon.sd { background: linear-gradient(180deg, #4a5ea8, #2c3a6e); font-size: 8px; }   /* 闪电 */
+.judge-strip .js-name {
+  flex: 1;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0;
+  color: #f2e6c8;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.judge-strip .js-sr { flex: none; font-family: Georgia, serif; font-size: 10px; font-weight: 900; }
+.judge-strip .js-sr.red { color: #ff9a85; }
+.judge-strip .js-sr.black { color: #e8e4da; }
+.hearts { color: #e05a50; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.hp-num { color: var(--text-dim); font-size: 12px; margin-left: 4px; }
 
 /* ---------- 桌面中央信息 ---------- */
 #center-info {
@@ -265,20 +539,85 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   padding: 5px 16px;
   font-size: 13px;
 }
+/* 官方风阶段条：左侧绿色阶段章 + 金色大字 */
+.stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+#stage-tag {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #d8f5dc;
+  background: linear-gradient(180deg, #2e7d42, #1c5229);
+  border: 1px solid #6fbf85;
+  border-radius: 4px;
+  padding: 3px 10px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.6);
+  white-space: nowrap;
+}
+#stage-tag:empty { display: none; }
 #phase-banner {
-  margin-top: 6px;
-  font-size: 15px;
-  color: var(--gold);
-  text-shadow: 0 1px 4px #000;
-  letter-spacing: 1px;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #f2cf6b;
+  text-shadow: 0 2px 6px #000, 0 0 14px rgba(242,207,107,.25);
 }
 #target-hint {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: bold;
   color: #f0d8a8;
   text-shadow: 0 1px 3px #000;
-  min-height: 18px;
+  min-height: 20px;
 }
+/* 奇袭（甘宁）：装备区黑色装备金边提示，点击当【过河拆桥】 */
+.eq-chip.qixi-able {
+  border-color: #d9a441;
+  color: #ffe9c0;
+  cursor: pointer;
+  box-shadow: 0 0 6px rgba(217, 164, 65, .45);
+}
+.eq-chip.qixi-able:hover { background: rgba(84, 58, 22, .5); }
+#target-hint .hint-cancel {
+  margin-left: 12px;
+  padding: 2px 14px;
+  font-size: 13px;
+  font-weight: normal;
+  vertical-align: middle;
+  background: rgba(30, 20, 10, .82);
+  color: #f0d8a8;
+  border: 1px solid #a8842e;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#target-hint .hint-cancel:hover {
+  background: rgba(84, 58, 22, .92);
+  color: #ffe9c0;
+}
+/* 手牌区点选模式：候选牌金边高亮（手牌牌面与装备区 chips），提示条确认按钮 */
+.gcard.pick-able {
+  border-color: #d9a441;
+  cursor: pointer;
+  box-shadow: 0 0 8px rgba(217, 164, 65, .35);
+}
+.eq-chip.pick-able {
+  border-color: #d9a441;
+  color: #ffe9c0;
+  cursor: pointer;
+  box-shadow: 0 0 6px rgba(217, 164, 65, .45);
+}
+#target-hint .hint-primary {
+  background: rgba(122, 82, 24, .92);
+  color: #ffe9c0;
+  font-weight: bold;
+}
+#target-hint .hint-primary:disabled { opacity: .45; cursor: default; }
 #toast {
   margin-top: 8px;
   display: inline-block;
@@ -410,8 +749,22 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   justify-content: center;
 }
 #self-identity { display: flex; align-items: center; gap: 10px; }
+.self-art {
+  width: 74px;
+  height: 100px;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: 50% 15%;
+  background-color: #1a140c;
+  border: 1px solid var(--gold-dark);
+  box-shadow: 0 2px 10px rgba(0,0,0,.6);
+  flex: none;
+}
+.self-info { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.self-badges { display: flex; gap: 6px; align-items: center; }
+.self-badges .kd-badge { position: static; }
 .self-name { font-size: 16px; font-weight: bold; color: var(--gold); }
-#self-hp { font-size: 15px; }
+#self-hp { font-size: 15px; display: flex; align-items: center; }
 #self-eq { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; min-height: 18px; }
 #self-judge { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; min-height: 18px; }
 
@@ -446,84 +799,188 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   gap: 10px;
 }
 #self-btns button { width: 100%; padding: 9px; font-size: 14px; }
-#btn-end { background: linear-gradient(180deg, #7a4b28, #5c3618); border-color: #a06c3a; color: #f4e3c2; font-weight: bold; }
-#btn-end:hover:not(:disabled) { border-color: var(--gold); color: #ffe9b8; }
+#btn-end { background: linear-gradient(180deg, #cf7228, #9c4a1c); border-color: #e8955a; color: #fff3dc; font-weight: bold; font-size: 15px; letter-spacing: 2px; }
+#btn-end:hover:not(:disabled) { border-color: #ffb066; color: #fff; }
+/* 结束按钮状态：有牌可出高亮 / 无牌可出弱化（仍可点击）+ 读条中金边闪动 */
+#btn-end.end-ready { background: linear-gradient(180deg, #e08a36, #b45f22); border-color: #ffcf7e; color: #fff8e0; animation: endReadyPulse 1.6s ease-in-out infinite; }
+#btn-end.end-dim { filter: grayscale(.75) brightness(.6); opacity: .72; }
+#btn-end.counting { border-color: var(--gold); color: #ffe9b8; animation: endPulse 1s ease-in-out infinite; }
+@keyframes endPulse { 0%,100% { box-shadow: 0 0 4px rgba(230,196,109,.25); } 50% { box-shadow: 0 0 12px rgba(230,196,109,.6); } }
+@keyframes endReadyPulse { 0%,100% { box-shadow: 0 0 8px rgba(255,180,90,.35); } 50% { box-shadow: 0 0 16px rgba(255,180,90,.6); } }
+/* 武将主动技按钮 */
+#skill-btns { display: flex; flex-direction: column; gap: 6px; }
+.btn-skill { background: linear-gradient(180deg, #2c6e4a, #1c5236); border: 1px solid #4a9e70; color: #e6ffe9; padding: 9px; font-size: 14px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+.btn-skill:hover:not(:disabled) { border-color: #7fd6a3; box-shadow: 0 0 8px rgba(127,214,163,.4); }
+.btn-skill:disabled { opacity: .45; cursor: not-allowed; }
 
-/* ===================== 卡牌 ===================== */
+/* ===================== 卡牌（官方牌面风） ===================== */
 .gcard {
   width: 88px;
   height: 122px;
-  border-radius: 9px;
-  background: linear-gradient(165deg, #f8f2e0 0%, #eee4c8 70%, #e2d5b4 100%);
-  box-shadow: 0 2px 8px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.35);
+  border-radius: 8px;
+  background: linear-gradient(170deg, #f7efdb 0%, #efe4c6 62%, #e3d5b2 100%);
+  box-shadow: 0 2px 8px rgba(0,0,0,.55);
   color: #333;
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
   cursor: pointer;
   position: relative;
   transition: transform .15s, outline-color .15s;
   outline: 3px solid transparent;
 }
+.gcard::before {   /* 内衬细褐线框（官方牌面边框） */
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(122,92,48,.45);
+  border-radius: 5px;
+  pointer-events: none;
+  z-index: 5;
+}
 .gcard.mini { width: 80px; height: 112px; }
-.gcard .gc-top {
-  display: flex;
-  justify-content: space-between;
-  padding: 5px 8px 0;
-  font-size: 16px;
-  font-weight: 900;
+
+/* 左上角花色点数 */
+.gcard .gc-corner {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  z-index: 6;
   font-family: Georgia, serif;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -.5px;
 }
-.gcard .gc-elem { font-size: 12px; margin-right: 1px; }
-.gcard.mini .gc-elem { font-size: 11px; }
-.gcard.mini .gc-top { font-size: 14px; }
-.gcard.red .gc-top { color: var(--red); }
-.gcard.black .gc-top { color: #2c2c2c; }
-.gcard .gc-name {
-  flex: 1;
+.gcard.mini .gc-corner { font-size: 12px; }
+.gcard.red .gc-corner { color: #c2392e; }
+.gcard.black .gc-corner { color: #26221c; }
+
+/* 水墨插图区（无素材：晕染渐变 + 牌名首字水印替代） */
+.gcard .gc-art {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  writing-mode: vertical-rl;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 5px;
-  color: #3a2a1a;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(94,66,36,.22) 0%, transparent 55%),
+    radial-gradient(circle at 72% 65%, rgba(58,42,24,.26) 0%, transparent 60%),
+    radial-gradient(circle at 55% 20%, rgba(133,102,58,.15) 0%, transparent 50%),
+    linear-gradient(180deg, transparent 0%, rgba(146,110,62,.10) 55%, rgba(90,62,30,.16) 100%);
+}
+.gcard .gc-art span {
   font-family: "STKaiti", "KaiTi", serif;
+  font-size: 44px;
+  font-weight: 900;
+  color: rgba(58,42,24,.26);
+  text-shadow: 0 0 6px rgba(255,246,225,.4);
+  user-select: none;
 }
-.gcard.mini .gc-name { font-size: 17px; }
-.gcard .gc-cat {
-  font-size: 10px;
+.gcard.mini .gc-art span { font-size: 36px; }
+/* 按类别的水墨色调变体 */
+.cat-basic   .gc-art { background: radial-gradient(circle at 35% 32%, rgba(150,40,34,.13) 0%, transparent 55%), radial-gradient(circle at 72% 65%, rgba(58,42,24,.24) 0%, transparent 60%), linear-gradient(180deg, transparent 0%, rgba(90,62,30,.15) 100%); }
+.cat-trick   .gc-art { background: radial-gradient(circle at 35% 32%, rgba(37,88,118,.14) 0%, transparent 55%), radial-gradient(circle at 72% 65%, rgba(58,42,24,.24) 0%, transparent 60%), linear-gradient(180deg, transparent 0%, rgba(90,62,30,.15) 100%); }
+.cat-delayed .gc-art { background: radial-gradient(circle at 35% 32%, rgba(106,72,150,.14) 0%, transparent 55%), radial-gradient(circle at 72% 65%, rgba(58,42,24,.24) 0%, transparent 60%), linear-gradient(180deg, transparent 0%, rgba(90,62,30,.15) 100%); }
+.cat-equip   .gc-art { background: radial-gradient(circle at 35% 32%, rgba(52,110,56,.14) 0%, transparent 55%), radial-gradient(circle at 72% 65%, rgba(58,42,24,.24) 0%, transparent 60%), linear-gradient(180deg, transparent 0%, rgba(90,62,30,.15) 100%); }
+
+/* 牌名（横排楷体，>2 字拆两行：前 2 字 + 余字） */
+.gcard .gc-name {
+  position: relative;
+  z-index: 4;
+  padding-top: 20px;
   text-align: center;
-  padding: 3px 2px;
-  border-radius: 0 0 7px 7px;
-  color: #fff;
-  letter-spacing: 1px;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1.02;
+  color: #31271c;
+  text-shadow: 0 1px 0 rgba(255,255,255,.4);
+}
+.gcard.mini .gc-name { font-size: 22px; padding-top: 17px; }
+.gcard .gc-name i { display: block; font-style: normal; letter-spacing: 1px; }
+.gcard .gc-name.sha-fire { color: #c2392e; }
+.gcard .gc-name.sha-thunder { color: #26221c; }
+/* 属性小标（雷 / 火）：随牌名色，官方位于"杀"字右下 */
+.gcard .gc-elem {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  vertical-align: -5px;
+  margin-left: 1px;
+  color: inherit;
+  opacity: .85;
+}
+
+/* 左侧竖排类别章（黑底白字，官方样式） */
+.gcard .gc-cat-v {
+  position: absolute;
+  left: 5px;
+  top: 45%;
+  z-index: 6;
+  writing-mode: vertical-rl;
+  background: linear-gradient(180deg, rgba(22,15,8,.92), rgba(40,30,17,.92));
+  border: 1px solid rgba(217,164,65,.35);
+  border-radius: 3px;
+  color: #f3e8cd;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  padding: 3px 1px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  white-space: nowrap;
+  gap: 2px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.5);
 }
-.gcard .gc-badge {
-  font-size: 9px;
-  letter-spacing: 0;
+.gcard.mini .gc-cat-v { font-size: 8px; padding: 2px 0; letter-spacing: 1px; }
+.gcard .gc-cat-v b { font-style: normal; font-size: 9px; font-weight: 900; }
+
+/* 武器攻击范围（右下角大数字，官方样式） */
+.gcard .gc-range {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  z-index: 6;
+  text-align: center;
+  font-family: Georgia, serif;
+  font-size: 21px;
+  font-weight: 900;
   line-height: 1;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: rgba(0,0,0,.4);
-  color: #ffd98a;
-  font-weight: bold;
+  color: #7c5a22;
+  text-shadow: 0 1px 0 rgba(255,255,255,.45);
 }
-.gcard .gc-badge.plus { color: #a9f0bd; }
-.gcard .gc-badge.minus { color: #f5a9a9; }
-.gcard.mini .gc-cat { font-size: 9px; padding: 2px; }
-.gcard.mini .gc-badge { font-size: 8px; padding: 1px 3px; }
-.cat-basic  .gc-cat { background: #8a2f2a; }
-.cat-trick  .gc-cat { background: #2f6f8a; }
-.cat-delayed .gc-cat { background: #7a5fa0; }
-.cat-equip  .gc-cat { background: #3f7a3f; }
+.gcard .gc-range i {
+  display: block;
+  font-style: normal;
+  font-size: 8px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #93835f;
+  margin-top: 2px;
+}
+.gcard.mini .gc-range { font-size: 17px; }
+.gcard.mini .gc-range i { font-size: 7px; }
+
+/* 坐骑距离修正（插图右上） */
+.gcard .gc-mount {
+  position: absolute;
+  right: 7px;
+  top: 35%;
+  z-index: 6;
+  font-family: Georgia, serif;
+  font-size: 15px;
+  font-weight: 900;
+  text-shadow: 0 1px 1px rgba(255,255,255,.5);
+}
+.gcard .gc-mount.plus { color: #2e7d43; }
+.gcard .gc-mount.minus { color: #b03a30; }
+.gcard.mini .gc-mount { font-size: 13px; }
+
 .gcard.dim { filter: grayscale(.75) brightness(.62); }
-.gcard.picked { outline-color: var(--gold); }
+.gcard.picked { outline-color: var(--gold); box-shadow: 0 0 16px rgba(242,207,107,.55), 0 6px 14px rgba(0,0,0,.45); }
 #hand-area .gcard:not(.dim):hover { outline-color: rgba(217,164,65,.55); }
 
 .gcard.back {
@@ -592,6 +1049,149 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .modal-cards .gcard.picked { outline-color: var(--gold); transform: translateY(-8px); }
 .modal-btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .modal-btns button { min-width: 110px; padding: 8px 18px; font-size: 14px; }
+
+/* ===================== 观星弹窗（官方风） ===================== */
+.gx-box {
+  background: linear-gradient(170deg, #35291b, #241b11);
+  border: 1px solid var(--gold-dark);
+  border-radius: 14px;
+  padding: 18px 24px 16px;
+  box-shadow: 0 10px 44px rgba(0,0,0,.7);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gx-title {
+  align-self: center;
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 10px;
+  text-indent: 10px;
+  color: #2b1d0d;
+  background: linear-gradient(180deg, #f3dd9d, #d9a441);
+  border: 1px solid #8a6410;
+  border-radius: 6px;
+  padding: 4px 26px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.45);
+}
+.gx-hint { font-size: 12.5px; color: #c8b48a; text-align: center; }
+.gx-cols { display: flex; gap: 10px; justify-content: center; }
+.gx-col { display: flex; flex-direction: column; gap: 8px; }
+.gx-cell {
+  width: 80px;
+  height: 112px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gx-cell.top {
+  background: rgba(255,255,255,.04);
+  border: 1px dashed rgba(217,164,65,.4);
+}
+.gx-cell.bot {
+  background: rgba(0,0,0,.38);
+  border: 1px solid rgba(217,164,65,.28);
+}
+.gx-cell .gcard { cursor: pointer; }
+.gx-cell .gcard:hover { transform: translateY(-3px); }
+.gx-bot-tag, .gx-top-tag { font-size: 12px; color: #a8905c; letter-spacing: 3px; text-indent: 3px; }
+.gx-top-tag { opacity: .55; }
+.gx-foot { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
+.gx-timer-text { font-size: 13px; color: #e6d3a4; white-space: nowrap; }
+.gx-timer-text b { color: #ffd97a; min-width: 22px; display: inline-block; text-align: center; }
+.gx-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(0,0,0,.45);
+  border: 1px solid rgba(217,164,65,.35);
+  overflow: hidden;
+}
+.gx-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #d9a441, #f3dd9d);
+  transition: width 1s linear;
+}
+.gx-ok {
+  min-width: 92px;
+  padding: 8px 22px;
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 6px;
+  text-indent: 6px;
+  color: #2b1d0d;
+  background: linear-gradient(180deg, #d9a441, #a8761d);
+  border: 1px solid #f0cd82;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gx-ok:hover { filter: brightness(1.12); color: #1a1006; }
+
+/* ===================== 武将详情弹窗（点击座位查看） ===================== */
+.hero-detail { min-width: 340px; max-width: 420px; text-align: left; }
+.hd-head { display: flex; gap: 12px; align-items: stretch; margin-bottom: 4px; }
+.hd-art {
+  width: 110px;
+  height: 150px;
+  flex: none;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center top;
+  border: 1px solid var(--gold-dark);
+  box-shadow: 0 2px 8px rgba(0,0,0,.5);
+}
+.hd-base {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #f0d8a8;
+}
+.hd-badges { display: flex; gap: 6px; align-items: center; }
+.hd-id {
+  font-size: 12px;
+  color: #d8c8a0;
+  border: 1px solid #7a6234;
+  border-radius: 4px;
+  padding: 1px 7px;
+}
+.hd-hp { font-size: 14px; }
+.hd-hp b, .hd-hand b { color: #ffd97a; font-size: 15px; }
+.hd-sec {
+  margin: 10px 0 5px;
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #ffd97a;
+  border-left: 3px solid var(--gold-dark);
+}
+.hd-skill {
+  margin: 4px 0;
+  padding: 5px 8px;
+  background: rgba(30,20,10,.6);
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.hd-skill-name { color: #ffd97a; margin-right: 8px; }
+.hd-skill-desc { color: #d8c8a0; }
+.hd-row {
+  margin: 3px 0;
+  padding: 4px 8px;
+  background: rgba(30,20,10,.45);
+  border-radius: 6px;
+  font-size: 12.5px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.hd-row-label { color: #a89878; flex: none; }
+.hd-row-card { color: #f0d8a8; font-weight: normal; }
+.hd-empty { color: #8a7c60; font-size: 12.5px; padding: 2px 8px; }
 
 /* ===================== 终局面板 ===================== */
 .gameover-box { min-width: 460px; }
@@ -835,24 +1435,345 @@ td.black { color: #cfc8b8; }
   z-index: 2;
 }
 
-/* ===================== 铁索连环：横置链条环绕 ===================== */
+/* ===================== 铁索连环：链条横贯卡片中部 + 「锁」字标记（官方风） ===================== */
 .seat.chained .seat-box,
 #self-panel.chained { position: relative; }
 .seat.chained .seat-box::before,
-.seat.chained .seat-box::after,
-#self-panel.chained::before,
-#self-panel.chained::after {
+#self-panel.chained::before {
   content: '';
   position: absolute;
-  left: -5px;
-  right: -5px;
-  height: 12px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12'%3E%3Cellipse cx='7' cy='6' rx='5.5' ry='4' fill='none' stroke='%23d4af37' stroke-width='2.2'/%3E%3Cellipse cx='17' cy='6' rx='5.5' ry='4' fill='none' stroke='%238f7318' stroke-width='2.2'/%3E%3C/svg%3E") repeat-x center / 24px 12px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .75));
+  left: -2px;
+  right: -2px;
+  top: 45%;
+  height: 14px;
+  transform: translateY(-50%);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='14'%3E%3Cellipse cx='7.5' cy='7' rx='6' ry='4.6' fill='none' stroke='%23e8c56a' stroke-width='2.4'/%3E%3Cellipse cx='18.5' cy='7' rx='6' ry='4.6' fill='none' stroke='%23998020' stroke-width='2.4'/%3E%3C/svg%3E") repeat-x center / 26px 14px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .85));
   pointer-events: none;
-  z-index: 5;
+  z-index: 6;
 }
-.seat.chained .seat-box::before,
-#self-panel.chained::before { top: -7px; }
 .seat.chained .seat-box::after,
-#self-panel.chained::after { bottom: -7px; }
+#self-panel.chained::after {
+  content: '锁';
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffd97a;
+  background: rgba(18, 10, 4, .88);
+  border: 1px solid #d4af37;
+  border-radius: 4px;
+  padding: 3px 5px;
+  text-shadow: 0 1px 2px #000;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .7);
+  pointer-events: none;
+  z-index: 7;
+}
+
+/* ===================== 武将图鉴 / 选将 ===================== */
+/* 官方风：羊皮纸底（覆盖全局深色）+ 浅底文字适配 */
+#screen-heroes {
+  background:
+    repeating-linear-gradient(90deg, rgba(120,80,30,.04) 0 2px, transparent 2px 90px),
+    radial-gradient(ellipse at 50% 0%, #eddfbd 0%, #e4d1a7 55%, #d8c294 100%);
+}
+#screen-heroes .mode-head h1 { color: #6e4a1c; text-shadow: 0 1px 0 rgba(255,244,214,.6); }
+#screen-heroes .mode-sub { color: #8a6c40; }
+#screen-heroes .mode-head-btns button {
+  background: rgba(90,62,28,.85);
+  border-color: #a8842e;
+  color: #f3e6c8;
+}
+#screen-heroes .mode-head-btns button:hover:not(:disabled) { color: #ffe9b8; }
+
+.heroes-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 3vw 40px;
+}
+/* 图鉴布局：左导航 + 主区（官方风） */
+.hx-layout { display: flex; gap: 18px; align-items: flex-start; }
+.hx-main { flex: 1; min-width: 0; }
+.hx-nav {
+  flex: none;
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 4px;
+}
+.hx-nav-item {
+  padding: 9px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 15px;
+  letter-spacing: 2px;
+  color: #5e421e;
+  background: rgba(255,243,214,.4);
+  border: 1px solid rgba(146,108,44,.25);
+  transition: background .15s;
+  user-select: none;
+}
+.hx-nav-item small { display: block; font-size: 11px; letter-spacing: 0; opacity: .72; margin-top: 2px; }
+.hx-nav-item:hover { background: rgba(255,243,214,.72); }
+.hx-nav-item.active {
+  background: linear-gradient(90deg, #f0d9a2, #dfc07c);
+  border-color: #a8842e;
+  color: #4a3010;
+  font-weight: bold;
+  box-shadow: 0 3px 10px rgba(120,80,20,.25), inset 0 0 0 1px rgba(255,240,200,.55);
+}
+/* 菱形装饰标题条 */
+.hx-titlebar { display: flex; align-items: center; gap: 14px; margin: 4px 0 16px; }
+.hx-titlebar i { flex: 1; height: 1px; background: #b99454; position: relative; }
+.hx-titlebar i::after {
+  content: "";
+  position: absolute;
+  top: -3.5px;
+  width: 8px;
+  height: 8px;
+  background: #a8842e;
+  transform: rotate(45deg);
+}
+.hx-titlebar i:first-child::after { right: -1px; }
+.hx-titlebar i:last-child::after { left: -1px; }
+.hx-titlebar span {
+  flex: none;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: #6e4a1c;
+  text-shadow: 0 1px 0 rgba(255,244,214,.6);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 16px 14px;
+}
+/* 势力色：魏蓝 / 蜀红 / 吴绿 / 群灰 */
+.k-wei { color: #6f9fd8; }
+.k-shu { color: #e05a4e; }
+.k-wu { color: #4caf6e; }
+.k-qun { color: #a89b83; }
+.hx-cell { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
+.hero-card {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #8a6a3a;
+  background: #1d150c;
+  cursor: pointer;
+  transition: transform .15s, border-color .15s, box-shadow .15s;
+  box-shadow: 0 3px 10px rgba(90,60,20,.3);
+}
+.hero-card:hover { border-color: #d9a441; transform: translateY(-4px); box-shadow: 0 8px 20px rgba(90,60,20,.4); }
+/* 可选金框微光（官方“拥有”卡样式） */
+.hero-card.ready {
+  border-color: #caa14e;
+  box-shadow: 0 0 12px rgba(217,164,65,.3), 0 3px 10px rgba(90,60,20,.3), inset 0 0 0 1px rgba(255,232,180,.35);
+}
+.hero-card.ready:hover { box-shadow: 0 0 18px rgba(217,164,65,.5), 0 8px 20px rgba(90,60,20,.4); }
+.hero-card img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* 左侧势力竖条：势力色底 + 势力章 + 竖排武将名 */
+.hx-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 0 8px;
+  gap: 6px;
+  box-shadow: inset -1px 0 0 rgba(0,0,0,.35);
+}
+.hx-rail.kb-wei { background: linear-gradient(180deg, rgba(30,52,82,.88), rgba(16,28,46,.88)); }
+.hx-rail.kb-shu { background: linear-gradient(180deg, rgba(126,36,26,.88), rgba(84,22,16,.88)); }
+.hx-rail.kb-wu  { background: linear-gradient(180deg, rgba(30,92,54,.88), rgba(20,60,36,.88)); }
+.hx-rail.kb-qun { background: linear-gradient(180deg, rgba(88,78,60,.88), rgba(56,50,38,.88)); }
+.hx-rail .hx-k {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,240,210,.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 13px;
+  font-weight: 900;
+  color: #f6ecd6;
+  text-shadow: 0 1px 2px #000;
+  background: rgba(0,0,0,.25);
+  box-shadow: 0 1px 4px rgba(0,0,0,.5);
+}
+.hx-rail .hx-vname {
+  writing-mode: vertical-rl;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #fff;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  overflow: hidden;
+  max-height: 125px;
+}
+/* 体力珠列（右下，官方绿珠） */
+.hx-beads {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+}
+.hx-beads i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7fd694, #2e7d43 65%, #1c5229);
+  border: 1px solid rgba(20,60,30,.8);
+  box-shadow: 0 1px 3px rgba(0,0,0,.6), inset 0 1px 1px rgba(255,255,255,.35);
+}
+/* 卡下称号 */
+.hx-sub {
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: #7a5424;
+  font-weight: bold;
+  text-shadow: 0 1px 0 rgba(255,244,214,.5);
+}
+.hero-card .hero-flag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(63, 157, 85, .85);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 1.6;
+  padding: 0 7px;
+  border-radius: 9px;
+}
+/* 选将弹窗 */
+.hero-pick-box { width: min(860px, 94vw); }
+.hero-pick-grid { max-height: 56vh; overflow-y: auto; padding-right: 4px; }
+.hero-card.taken { filter: grayscale(1) brightness(.45); pointer-events: none; }
+.hero-card.taken .hero-flag { background: rgba(120, 40, 34, .92); }
+/* 详情大面板（官方风） */
+.hx-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(30,18,6,.55);
+  z-index: 420;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hx-panel {
+  width: min(640px, 92vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: linear-gradient(170deg, rgba(52,38,24,.98), rgba(34,24,14,.98));
+  border: 1px solid #a8842e;
+  border-radius: 14px;
+  box-shadow: 0 16px 50px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,224,160,.12);
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hx-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(217,164,65,.25);
+}
+.hx-k-big {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 24px;
+  font-weight: 900;
+  color: #f6ecd6;
+  text-shadow: 0 2px 3px rgba(0,0,0,.7);
+  border: 1px solid rgba(255,240,210,.55);
+  box-shadow: 0 2px 6px rgba(0,0,0,.5);
+}
+.hx-k-big.kb-wei { background: linear-gradient(160deg, #3f74ad, #1d3a5e); }
+.hx-k-big.kb-shu { background: linear-gradient(160deg, #b83a2c, #6e1f16); }
+.hx-k-big.kb-wu  { background: linear-gradient(160deg, #3a8a4e, #1c5229); }
+.hx-k-big.kb-qun { background: linear-gradient(160deg, #7a6c56, #453d30); }
+.hx-head-t { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.hx-head-t .hx-name { font-family: "STKaiti", "KaiTi", serif; font-size: 26px; font-weight: 900; letter-spacing: 3px; color: #f6ecd6; }
+.hx-head-t .hx-htitle { font-family: "STKaiti", "KaiTi", serif; font-size: 15px; letter-spacing: 2px; color: #c8a4d8; }
+.hx-head-meta { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.hx-head-meta .hx-beads { position: static; flex-direction: row; }
+.hx-meta-txt { font-size: 11px; color: #9b8b6e; }
+.hx-skills { display: flex; flex-direction: column; gap: 10px; }
+.hx-skill {
+  background: rgba(217,164,65,.07);
+  border: 1px solid rgba(217,164,65,.22);
+  border-left: 3px solid #4a9e70;
+  border-radius: 8px;
+  padding: 9px 13px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #e8dcc4;
+}
+.hx-skill .hx-sname {
+  display: inline-block;
+  background: linear-gradient(180deg, #2c6e4a, #1c5236);
+  border: 1px solid #4a9e70;
+  color: #e6ffe9;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  padding: 1px 9px;
+  border-radius: 4px;
+  margin-right: 8px;
+}
+.hx-skill .hx-stag {
+  display: inline-block;
+  background: rgba(168,132,46,.25);
+  border: 1px solid rgba(217,164,65,.5);
+  color: #ffd97a;
+  font-size: 11px;
+  font-weight: bold;
+  padding: 0 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+}
+.hx-skill p { margin: 4px 0 0; }
+.hx-foot {
+  font-size: 12px;
+  color: #9b8b6e;
+  text-align: center;
+  padding-top: 4px;
+  border-top: 1px solid rgba(217,164,65,.18);
+}
+/* 座位框武将名 + 原座次昵称 */
+.seat-sub { font-size: 11px; color: var(--text-dim); font-weight: normal; margin-left: 4px; letter-spacing: 0; }
+.self-name .seat-sub { font-size: 12px; }
