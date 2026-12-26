@@ -188,7 +188,7 @@ if (document.readyState === 'loading') {
     catch (e) { console.error('[autotrain] 接力权重注入失败', e); }
   }
   const rounds = Math.max(1, parseInt(qs.get('rounds') || '1', 10) || 1);
-  const games = Math.max(1, parseInt(qs.get('games') || '100', 10) || 100);
+  const games = Math.max(1, parseInt(qs.get('games') || '100', 10) || 1);
   const modeKey = qs.get('mode') || 'duel';
   TRAIN.runCampaign(rounds, games, modeKey).then(() => {
     const pre = document.createElement('pre');

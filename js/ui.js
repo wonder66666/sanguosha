@@ -137,26 +137,44 @@ function heroCardHTML(h) {
   </div><div class="hx-sub">${h.title}</div></div>`;
 }
 
-/* 武将图鉴（官方风）：羊皮纸底 + 左侧扩展包导航 + 菱形标题条 + 官方竖卡网格 */
+/* 武将图鉴（官方风）：羊皮纸底 + 左侧扩展包导航（标准包 / 神话再临·风包） + 菱形标题条 + 官方竖卡网格 */
 function openHeroesPanel() {
   document.getElementById('screen-mode').classList.add('hidden');
   document.getElementById('screen-heroes').classList.remove('hidden');
   const list = document.getElementById('heroes-list');
+  const std = HEROES.filter(h => h.pack !== 'wind');
+  const wind = HEROES.filter(h => h.pack === 'wind');
   list.innerHTML = `
     <div class="hx-layout">
       <div class="hx-nav">
-        <div class="hx-nav-item active">标准包<small>27 名</small></div>
+        <div class="hx-nav-item active" data-g="std">标准包<small>${std.length} 名</small></div>
+        <div class="hx-nav-item hx-nav-parent" data-g="sml">神话再临</div>
+        <div class="hx-nav-item hx-nav-sub" data-g="wind">风包<small>${wind.length} 名</small></div>
       </div>
       <div class="hx-main">
         <div class="hx-titlebar"><i></i><span id="hx-title"></span><i></i></div>
         <div id="hx-grid" class="hero-grid"></div>
       </div>
     </div>`;
-  const grid = list.querySelector('#hx-grid');
-  list.querySelector('#hx-title').textContent = `标准包　${HEROES.length} 名`;
-  grid.innerHTML = HEROES.map(heroCardHTML).join('');
-  grid.querySelectorAll('.hero-card').forEach(el =>
-    el.addEventListener('click', () => showHeroDetail(el.dataset.id)));
+  const GROUPS = {
+    std: { title: `标准包　${std.length} 名`, arr: std },
+    sml: { title: `神话再临　${wind.length} 名`, arr: wind },
+    wind: { title: `神话再临 · 风包　${wind.length} 名`, arr: wind },
+  };
+  const renderGroup = (title, arr) => {
+    list.querySelector('#hx-title').textContent = title;
+    const grid = list.querySelector('#hx-grid');
+    grid.innerHTML = arr.map(heroCardHTML).join('');
+    grid.querySelectorAll('.hero-card').forEach(el =>
+      el.addEventListener('click', () => showHeroDetail(el.dataset.id)));
+  };
+  list.querySelectorAll('.hx-nav-item').forEach(n =>
+    n.addEventListener('click', () => {
+      list.querySelectorAll('.hx-nav-item').forEach(m => m.classList.toggle('active', m === n));
+      const g = GROUPS[n.dataset.g];
+      renderGroup(g.title, g.arr);
+    }));
+  renderGroup(GROUPS.std.title, GROUPS.std.arr);   /* 默认展示标准包 */
 }
 
 function showHeroDetail(id) {
@@ -181,7 +199,6 @@ function showHeroDetail(id) {
           (stag(s) ? `<b class="hx-stag">${stag(s)}</b>` : '') +
           `<p>${s.desc}</p></div>`).join('')}
       </div>
-      <div class="hx-foot">标准包 · ${meta.name}势力 · 开局选将池可选</div>
     </div>`;
   ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
   document.body.appendChild(ov);
@@ -210,16 +227,23 @@ function uiPickHeroDialog(takenIds) {
     const pool = HEROES.filter(h => h.ready);
     const available = () => pool.filter(h => !takenIds.includes(h.id));
     const render = () => {
-      grid.innerHTML = pool.map(h => {
+      const card = h => {
         const taken = takenIds.includes(h.id);
         const meta = KINGDOM_META[h.kingdom];
-        return `<div class="hero-card${taken ? ' taken' : ' ready'}" data-id="${h.id}">
+        /* 仿图鉴竖卡结构（hx-cell 包裹），不显示武将称号 */
+        return `<div class="hx-cell"><div class="hero-card${taken ? ' taken' : ' ready'}" data-id="${h.id}">
           <img src="assets/heroes/${h.id}.jpg" alt="${h.name}" draggable="false">
           <div class="hx-rail kb-${h.kingdom}"><span class="hx-k">${meta.name}</span><span class="hx-vname">${h.name}</span></div>
           <div class="hx-beads">${heroBeadsHTML(h.hp)}</div>
           ${taken ? '<span class="hero-flag">已选择</span>' : ''}
-        </div>`;
-      }).join('');
+        </div></div>`;
+      };
+      /* 按扩展包分组：标准包在前，神话再临·风包在后 */
+      const std = pool.filter(h => h.pack !== 'wind');
+      const wind = pool.filter(h => h.pack === 'wind');
+      grid.innerHTML =
+        `<div class="pick-group-label">标准包</div>` + std.map(card).join('') +
+        `<div class="pick-group-label pick-group-label2">神话再临 · 风包</div>` + wind.map(card).join('');
       grid.querySelectorAll('.hero-card:not(.taken)').forEach(el => {
         el.addEventListener('click', () => {
           window.removeEventListener('sgs-heroes-update', render);
@@ -569,7 +593,7 @@ function openHeroDetail(p) {
           <div class="hd-base">
             <div class="hd-badges"><span class="kd-badge ${km.cls}">${km.name}</span><span class="hd-id">${idTxt}</span></div>
             <div class="hd-hp">体力 <b>${p.hp}</b> / ${p.maxHp} ${hpHearts(p)}</div>
-            <div class="hd-hand">手牌 <b>${handN}</b> 张${p.chained ? ' · 🔗连环' : ''}${p.alive ? '' : ' · 已阵亡'}</div>
+            <div class="hd-hand">手牌 <b>${handN}</b> 张${p.chained ? ' · 🔗连环' : ''}${p.facedown ? ' · 🌙翻面' : ''}${Array.isArray(p.buqu) && p.buqu.length ? ` · 不屈×${p.buqu.length}` : ''}${p.alive ? '' : ' · 已阵亡'}</div>
           </div>
         </div>
         <div class="hd-sec">技能</div>
@@ -725,7 +749,7 @@ function renderSelfPanel() {
     `<span class="self-name">${seatLabel(p)}</span></div>`;
   document.getElementById('self-hp').innerHTML = `<span class="hp-beads h hp-${hpStateOf(p)}">${hpBeadsHTML(p)}</span> <span class="hp-num">${p.hp}/${p.maxHp}</span>`;
   const eqBox = document.getElementById('self-eq');
-  eqBox.innerHTML = equipChips(p) + (p.chained ? `<span class="chip chain">🔗连环</span>` : '') ||
+  eqBox.innerHTML = equipChips(p) + (p.chained ? `<span class="chip chain">🔗连环</span>` : '') + (p.facedown ? `<span class="chip">🌙翻面</span>` : '') ||
     '<span class="dim">（无装备）</span>';
   if (!eqBox.innerHTML.trim()) eqBox.innerHTML = '<span class="dim">（无装备）</span>';
   /* 手牌区点选模式：装备区候选牌金边高亮，点击选中 */
@@ -911,6 +935,11 @@ async function runSkill(name) {
     else if (name === '反间') await doFanJian(p);
     else if (name === '仁德') await doRenDe(p);
     else if (name === '奇袭') await doQiXi(p);
+    else if (name === '神速') {
+      const ended = await doShenSu(p);
+      if (ended) endPlayPhase();   /* 选项二生效：跳过出牌阶段 */
+    }
+    else if (name === '蛊惑') await doGuHuo(p);
   } catch (e) { console.error(e); }
   UIState.busy = false;
   updateAll();
@@ -1455,6 +1484,13 @@ const Bridge = {
       tuxi: { title: '【突袭】', yes: '放弃摸牌，改为获得手牌', no: '正常摸牌' },
       liuli: { title: '【流离】', yes: '弃牌转移【杀】', no: '不转移' },
       biyue: { title: '【闭月】', yes: '摸一张牌', no: '不发动' },
+      tianxiang: { title: '【天香】', yes: '弃红桃手牌，转移伤害', no: '不发动' },
+      leiji: { title: '【雷击】', yes: '发动（令一名其他角色判定）', no: '不发动' },
+      guidao: { title: '【鬼道】', yes: '打出黑色手牌代替判定牌', no: '不发动' },
+      jushou: { title: '【据守】', yes: '摸三张牌并翻面（下回合跳过）', no: '不发动' },
+      'shensu-draw': { title: '【神速】', yes: '跳过摸牌阶段，视为使用【杀】', no: '正常摸牌' },
+      'shensu-discard': { title: '【神速】', yes: '弃装备牌并跳过出牌阶段', no: '不发动' },
+      'guhuo-query': { title: '【蛊惑】质疑', yes: '质疑（亮出扣置牌）', no: '不质疑' },
     };
     const l = labels[ctx.type] || { title: ctx.prompt, yes: '确认', no: '取消' };
     const r = await showModal({
@@ -1530,7 +1566,18 @@ const Bridge = {
     });
   },
 
-  async chooseHandCard(p, ctx) {
+  /* 通用多选弹窗（蛊惑声明等）：本地人类直接弹窗；远程成员走 choices 通道；AI 返回 null 放弃 */
+  async chooseChoice(p, ctx) {
+    if (G.frozen || stalePlayer(p)) return null;
+    if (!p.isHuman) return null;
+    if (p.remote) return Net.askRemote(p, { kind: 'choices', title: ctx.title, prompt: ctx.prompt, options: ctx.options });
+    return await showModal({
+      title: ctx.title || '请选择', prompt: ctx.prompt || '',
+      buttons: (ctx.options || []).map(o => ({ label: o.label, value: o.value })),
+    });
+  },
+
+async chooseHandCard(p, ctx) {
     if (G.frozen || stalePlayer(p)) return null;
     if (!p.isHuman) return AI.chooseHandCard(p, ctx);
     if (p.remote) {

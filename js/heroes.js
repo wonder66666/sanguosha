@@ -1,9 +1,10 @@
-/* ==================== 武将系统：标准包 27 名（2013 新标准版口径） ====================
- * 名单：魏 7 / 蜀 7 / 吴 8 / 群 5。
+/* ==================== 武将系统：标准包 27 名（2013 新标准版口径）+ 神话再临·风 8 名 ====================
+ * 名单：魏 9 / 蜀 9 / 吴 10 / 群 7（风包并入各势力：夏侯渊/曹仁/黄忠/魏延/小乔/周泰/张角/于吉）。
  * 技能文本已逐条对照官网资料站（sanguosha.cn 武将详情页）核对；
  * 华雄「耀武」官网页面文本不全，按官方完整规则补全红色/非红色两分支。
- * ready = 进入开局选将池（标准包 27 名全部可选）。
- * 立绘 assets/heroes/<id>.jpg 为标准包经典形象原画（游卡官方，取自 BWIKI 武将原画库）。 */
+ * ready = 进入开局选将池（标准包 27 名 + 风包 8 名全部可选）。
+ * pack: 'wind' = 神话再临・风包（图鉴/选将按包分组展示，kingdom 保持原势力归属）。
+ * 立绘 assets/heroes/<id>.jpg 为经典形象原画（游卡官方，取自 BWIKI 武将原画库）。 */
 
 const HEROES = [
   /* ---------- 魏 7 ---------- */
@@ -40,6 +41,16 @@ const HEROES = [
       { name: '倾国', desc: '你可以将一张黑色手牌当【闪】使用或打出。' },
     ] },
 
+  /* ---------- 魏（风包并入）：夏侯渊 / 曹仁 ---------- */
+  { id: 'xiayhouyuan', name: '夏侯渊', title: '疾行的猎豹', kingdom: 'wei', pack: 'wind', gender: 'male', hp: 4, ready: true,
+    skills: [
+      { name: '神速', desc: '你可以选择一至两项：1. 跳过此回合的摸牌阶段；2. 弃置一张装备区里的牌并跳过此回合的出牌阶段。你每以此法跳过一个阶段，视为使用一张无距离限制的【杀】（不计入次数限制，每项每回合限一次）。' },
+    ] },
+  { id: 'caoren', name: '曹仁', title: '大将军', kingdom: 'wei', pack: 'wind', gender: 'male', hp: 4, ready: true,
+    skills: [
+      { name: '据守', desc: '回合结束阶段开始时，你可以摸三张牌，然后翻面（翻面的角色跳过其下一个回合）。' },
+    ] },
+
   /* ---------- 蜀 7 ---------- */
   { id: 'liubei', name: '刘备', title: '乱世的枭雄', kingdom: 'shu', gender: 'male', hp: 4, ready: true,
     skills: [
@@ -72,6 +83,16 @@ const HEROES = [
     skills: [
       { name: '集智', desc: '当你使用一张普通锦囊牌时，你可以摸一张牌。' },
       { name: '奇才', desc: '锁定技，你使用锦囊牌无距离限制。' },
+    ] },
+
+  /* ---------- 蜀（风包并入）：黄忠 / 魏延 ---------- */
+  { id: 'huangzhong', name: '黄忠', title: '老当益壮', kingdom: 'shu', pack: 'wind', gender: 'male', hp: 4, ready: true,
+    skills: [
+      { name: '烈弓', desc: '锁定技，当你使用【杀】指定一个目标后，若其手牌数不小于你的体力值，或其手牌数不大于你的攻击范围，此【杀】不可被【闪】响应。' },
+    ] },
+  { id: 'weiyan', name: '魏延', title: '嗜血的独狼', kingdom: 'shu', pack: 'wind', gender: 'male', hp: 4, ready: true,
+    skills: [
+      { name: '狂骨', desc: '锁定技，当你对距离 1 以内的一名角色造成伤害后，你回复 1 点体力。' },
     ] },
 
   /* ---------- 吴 8 ---------- */
@@ -113,6 +134,17 @@ const HEROES = [
       { name: '结姻', desc: '出牌阶段限一次，你可以弃置两张手牌并选择一名已受伤的男性角色，然后你与其各回复1点体力。' },
     ] },
 
+  /* ---------- 吴（风包并入）：小乔 / 周泰 ---------- */
+  { id: 'xiaoqiao', name: '小乔', title: '矫情之花', kingdom: 'wu', pack: 'wind', gender: 'female', hp: 3, ready: true,
+    skills: [
+      { name: '天香', desc: '当你受到伤害时，你可以弃置一张红桃手牌，将此伤害转移给一名其他角色，然后该角色摸一张牌。' },
+      { name: '红颜', desc: '锁定技，你的黑桃手牌均视为红桃牌。' },
+    ] },
+  { id: 'zhoutai', name: '周泰', title: '历战之躯', kingdom: 'wu', pack: 'wind', gender: 'male', hp: 4, ready: true,
+    skills: [
+      { name: '不屈', desc: '锁定技，当你进入濒死状态时，你亮出牌堆顶的一张牌，若此牌点数与你武将牌上的“不屈”牌点数均不同，你将体力回复至 1 点并脱离濒死状态；否则你继续处于濒死状态。' },
+    ] },
+
   /* ---------- 群 5 ---------- */
   { id: 'huatuo', name: '华佗', title: '神医', kingdom: 'qun', gender: 'male', hp: 3, ready: true,
     skills: [
@@ -136,6 +168,17 @@ const HEROES = [
   { id: 'huaxiong', name: '华雄', title: '飞扬跋扈', kingdom: 'qun', gender: 'male', hp: 6, ready: true,
     skills: [
       { name: '耀武', desc: '锁定技，当你受到【杀】造成的伤害时，若此【杀】为红色，伤害来源须选择一项：回复1点体力，或摸一张牌；否则你摸一张牌。' },
+    ] },
+
+  /* ---------- 群（风包并入）：张角 / 于吉 ---------- */
+  { id: 'zhangjiao', name: '张角', title: '天公将军', kingdom: 'qun', pack: 'wind', gender: 'male', hp: 3, ready: true,
+    skills: [
+      { name: '雷击', desc: '当你使用或打出【闪】时，你可以令一名其他角色进行判定，若结果为黑桃，你对其造成 2 点雷电伤害；若结果为红桃，其回复 1 点体力。' },
+      { name: '鬼道', desc: '一名角色的判定牌生效前，你可以用黑色牌替换之' },
+    ] },
+  { id: 'yuji', name: '于吉', title: '太平教主', kingdom: 'qun', pack: 'wind', gender: 'male', hp: 3, ready: true,
+    skills: [
+      { name: '蛊惑', desc: '出牌阶段，你可以扣置一张手牌，声明并视为使用一张基本牌或普通锦囊牌，然后其他角色依次选择是否质疑：无人质疑则按你所述生效；有人质疑则开扣置牌——若与所声明牌名相同，质疑者各失去 1 点体力，此牌生效；若不同，质疑者各摸一张牌，此牌作废。' },
     ] },
 ];
 

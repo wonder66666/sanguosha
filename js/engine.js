@@ -27,6 +27,11 @@ function alivePlayers() { return G.players.filter(p => p.alive); }
 function othersOf(p) { return alivePlayers().filter(q => q !== p); }
 function hasArmor(p, name) { return p.alive && p.equips.armor && p.equips.armor.name === name; }
 function suitColor(card) { return SUIT[card.suit].color; }
+/* 红颜（小乔）：你的黑桃手牌均视为红桃牌（服务于天香的红桃手牌校验） */
+function effectiveSuit(p, card) {
+  if (!card || !card.suit) return card ? card.suit : null;
+  return (hasSkill(p, '红颜') && card.suit === 'spade') ? 'heart' : card.suit;
+}
 
 /* ------------------------- 牌堆管理 ------------------------- */
 function reshuffleIfNeeded() {
@@ -234,6 +239,9 @@ function convertSkillOf(p, card) {
   return '奇袭';
 }
 
+/* 蛊惑（于吉）可声明的牌名：基本牌与普通锦囊（借刀/铁索/延时锦囊结算复杂，不在声明列表） */
+const GUHUO_DECL = ['杀', '桃', '酒', '无中生有', '决斗', '过河拆桥', '顺手牵羊', '火攻', '南蛮入侵', '万箭齐发', '桃园结义', '五谷丰登'];
+
 /* 返回 {ok, why, targets:'self'|'none'|'one'|'borrow'|'tiesuo', candidates:[], multi}
  * multi>1 时为方天画戟多目标杀 */
 function playability(p, card) {
@@ -399,6 +407,7 @@ async function judgeCard(p, reason) {
   let c = G.deck.pop();
   await Bridge.showJudge(p, c, reason);
   /* 鬼才（司马懿）：任意角色的判定牌生效前，可打出手牌代替之 */
+  let jc = false;   /* 本判定是否已被改判（鬼才/鬼道合计至多一次，简化结算） */
   const guicaiHolders = alivePlayers().filter(q => hasSkill(q, '鬼才') && q.hand.length && !G.over && !G.frozen);
   for (const g of guicaiHolders) {
     if (G.over || G.frozen || !g.hand.length) continue;
@@ -415,10 +424,37 @@ async function judgeCard(p, reason) {
     removeCard(g, pick);
     toDiscard(c, `鬼才·${reason}`, g);
     c = pick;
+    jc = true;
     log(`${pName(g)} 发动【鬼才】，用 ${cardLabel(pick)} 代替判定牌。`, 'skill');
     refresh();
     await Bridge.showJudge(p, c, `${reason}·鬼才`);
     break;   /* 每次判定至多一名鬼才改判一次，简化结算 */
+  }
+  /* 鬼道（张角）：一名角色的判定牌生效前，可打出一张黑色手牌代替之 */
+  if (!jc) {
+    const guidaoHolders = alivePlayers().filter(q => hasSkill(q, '鬼道') && q.hand.some(cc => suitColor(cc) === 'black') && !G.over && !G.frozen);
+    for (const g of guidaoHolders) {
+      if (G.over || G.frozen) continue;
+      const blacks = g.hand.filter(cc => suitColor(cc) === 'black');
+      const use = await Bridge.askBool(g, {
+        type: 'guidao', judge: c, reason,
+        prompt: `${pName(p)} 的【${reason}】判定牌为 ${cardLabel(c)}，是否发动【鬼道】打出一张黑色手牌代替之？`,
+      });
+      if (!use) continue;
+      const pick = await Bridge.chooseHandCard(g, {
+        type: 'guidao-pick', matches: blacks,
+        prompt: '请选择一张黑色手牌作为新的判定牌（鬼道）',
+      });
+      if (!pick) continue;
+      removeCard(g, pick);
+      const oldJudge = c;
+      g.hand.push(oldJudge);   /* 项目规则裁定：鬼道改判后，原判定牌收入张角手中（不进弃牌堆） */
+      c = pick;
+      log(`${pName(g)} 发动【鬼道】，用 ${cardLabel(pick)} 代替判定牌，原判定牌 ${cardLabel(oldJudge)} 收入手牌。`, 'skill');
+      refresh();
+      await Bridge.showJudge(p, c, `${reason}·鬼道`);
+      break;
+    }
   }
   /* 判定牌生效：天妒（郭嘉）获得之，否则进入弃牌堆 */
   if (hasSkill(p, '天妒')) {
@@ -459,6 +495,38 @@ async function applyDamage(target, amount, nature, source, opts = {}) {
 
 async function applyDamageCore(target, amount, nature, source, opts = {}) {
   if (stalePlayer(target)) return;
+  /* 天香（小乔）：受到伤害时，可弃置一张红桃手牌（红颜使黑桃亦视为红桃），将此伤害转移给一名其他角色，其摸一张牌 */
+  if (hasSkill(target, '天香') && target.alive && !G.over && amount > 0) {
+    const txChain = Array.isArray(opts.txChain) ? opts.txChain : [];   /* 本伤害转移链中已发动过天香的角色（每人至多发动一次，防互指转移死循环） */
+    const hearts = target.hand.filter(c => effectiveSuit(target, c) === 'heart');
+    if (hearts.length && !txChain.includes(target)) {
+      const use = await Bridge.askBool(target, {
+        type: 'tianxiang', amount, source,
+        prompt: `【天香】：是否弃置一张红桃手牌，将这 ${amount} 点伤害转移给一名其他角色？（其摸一张牌）`,
+      });
+      if (use) {
+        const hc = await Bridge.chooseHandCard(target, {
+          type: 'tianxiang-pick', matches: hearts.slice(),
+          prompt: '【天香】：请选择一张红桃手牌弃置（取消则放弃转移）',
+        });
+        const to = hc ? await Bridge.chooseTarget(target, {
+          type: 'tianxiang-to', candidates: othersOf(target),
+          prompt: '【天香】：将伤害转移给哪名角色？（其摸一张牌）',
+        }) : null;
+        if (hc && to) {
+          removeCard(target, hc);
+          toDiscard(hc, '天香', target);
+          log(`${pName(target)} 发动【天香】，弃置 ${cardLabel(hc)}，将 ${amount} 点伤害转移给 ${pName(to)}。`, 'skill');
+          refresh();
+          drawFor(to, 1, true);
+          log(`${pName(to)} 摸一张牌（天香）。`, 'skill');
+          refresh();
+          await applyDamageCore(to, amount, nature, source, { ...opts, txChain: [...txChain, target] });   /* 新目标仍可再发动天香，但转移链内每人至多一次 */
+          return;
+        }
+      }
+    }
+  }
   observeAction(source, target, 'damage');
   target.hp -= amount;
   const natStr = nature === 'fire' ? '火焰' : (nature === 'thunder' ? '雷电' : '');
@@ -467,6 +535,13 @@ async function applyDamageCore(target, amount, nature, source, opts = {}) {
   refresh();
   await delay(500);
   if (target.hp <= 0) await dyingFlow(target, source);
+  /* 狂骨（魏延・锁定）：对距离 1 以内的一名角色造成伤害后，回复 1 点体力（目标濒死/阵亡仍触发） */
+  if (source && source !== target && source.alive && hasSkill(source, '狂骨') && !G.over
+    && distance(source, target) <= 1 && source.hp < source.maxHp) {
+    source.hp = Math.min(source.maxHp, source.hp + 1);
+    log(`${pName(source)} 发动【狂骨】，回复 1 点体力。`, 'heal');
+    refresh();
+  }
   /* 受伤后技能（濒死结算完成后触发） */
   if (G.over || stalePlayer(target)) return;
   await afterDamageSkills(target, source, amount, opts.card);
@@ -581,6 +656,26 @@ async function afterDamageSkills(target, source, amount = 1, card = null) {
 /* 濒死流程：从当前回合角色开始按行动顺序询问求桃 */
 async function dyingFlow(target, source) {
   if (stalePlayer(target)) return;
+  /* 不屈（周泰・锁定）：进入濒死状态时亮出牌堆顶一张牌，点数与已有“不屈”牌均不同则回复至 1 点脱离濒死；否则继续求桃 */
+  if (hasSkill(target, '不屈') && target.hp <= 0 && target.alive && !G.over) {
+    if (!Array.isArray(target.buqu)) target.buqu = [];
+    reshuffleIfNeeded();
+    if (G.deck.length) {
+      const bc = G.deck.pop();
+      if (!target.buqu.includes(bc.rank)) {
+        target.buqu.push(bc.rank);
+        target.hp = 1;
+        log(`【不屈】${pName(target)} 亮出 ${cardLabel(bc)}（点数 ${bc.rank}），点数与已有不屈牌均不同，回复至 1 点体力并脱离濒死。`, 'skill');
+        refresh();
+        await delay(600);
+        return;
+      }
+      toDiscard(bc, '不屈', target);
+      log(`【不屈】${pName(target)} 亮出 ${cardLabel(bc)}（点数 ${bc.rank}），与已有不屈牌点数相同，置入弃牌堆，继续求桃。`, 'skill');
+      refresh();
+      await delay(500);
+    }
+  }
   while (target.hp <= 0 && target.alive && !G.over) {
     let acted = false;
     const order = [];
@@ -624,7 +719,7 @@ async function dyingFlow(target, source) {
 
 async function killPlayer(p, source) {
   if (stalePlayer(p)) return;
-  p.alive = false; p.hp = 0; p.revealed = true; p.chained = false;
+  p.alive = false; p.hp = 0; p.revealed = true; p.chained = false; p.buqu = null; p.facedown = false;
   log(`${pName(p)} 阵亡！身份亮明：${IDENTITY[p.identity].name}。`, 'death');
   observeAction(source, p, 'kill');
   [...p.hand].forEach(c => toDiscard(c, '阵亡', p)); p.hand = [];
@@ -743,7 +838,7 @@ async function useSha(user, card, targets, opts = {}) {
   const weapon = user.equips.weapon;
   const ignoreArmor = !!(weapon && weapon.name === '青釭剑');
   let nature = card.nature;
-  const isBlack = suitColor(card) === 'black';
+  const isBlack = !!card.suit && suitColor(card) === 'black';   /* 神速等虚拟杀无花色，不判黑 */
 
   const order = ccwSort(user, targets);
   for (const t of order) {
@@ -814,6 +909,14 @@ async function useSha(user, card, targets, opts = {}) {
         }
       }
     }
+    /* 烈弓（黄忠・锁定）：其手牌数不小于你的体力值，或其手牌数不大于你的攻击范围，此【杀】不可被其使用【闪】响应 */
+    let ctxLieGong = false;
+    if (hasSkill(user, '烈弓')) {
+      if (t.hand.length >= user.hp || t.hand.length <= attackRange(user)) {
+        ctxLieGong = true;
+        log(`【烈弓】生效：${pName(t)} 不能使用【闪】响应此【杀】。`, 'skill');
+      }
+    }
     /* 雌雄双股剑：对异性角色使用【杀】，指定目标后可令其选择：弃置一张手牌，或令使用者摸一张牌 */
     const gg = genderOf(user), tg = genderOf(t);
     if (weapon && weapon.name === '雌雄双股剑' && gg && tg && gg !== tg) {
@@ -845,7 +948,7 @@ async function useSha(user, card, targets, opts = {}) {
         }
       }
     }
-    let dodged = await askDodge(t, { ignoreArmor, user, nature, needShan: hasSkill(user, '无双') ? 2 : 1, noDodge: ctxTieji });   /* true = 目标已用【闪】/八卦阵闪避 */
+    let dodged = await askDodge(t, { ignoreArmor, user, nature, needShan: hasSkill(user, '无双') ? 2 : 1, noDodge: ctxTieji || ctxLieGong });   /* true = 目标已用【闪】/八卦阵闪避 */
 
     if (dodged && weapon && weapon.name === '贯石斧') {
       const use = await Bridge.askBool(user, {
@@ -938,7 +1041,7 @@ async function shaHit(user, t, amount, nature, ignoreArmor, card = null) {
   /* 耀武（华雄・锁定）：受到红色【杀】伤害时，伤害来源须回复1点体力或摸一张牌；否则（非红色【杀】）华雄摸一张牌 */
   if (card && hasSkill(t, '耀武') && !G.over) {
     const shaCard = card._origin || card;
-    if (suitColor(shaCard) === 'red' && user && user.alive) {
+    if (shaCard.suit && suitColor(shaCard) === 'red' && user && user.alive) {   /* 神速等虚拟杀无花色，按非红结算 */
       log(`【耀武】生效：${pName(user)} 须回复 1 点体力或摸一张牌。`, 'skill');
       let healed = false;
       if (user.hp < user.maxHp) {
@@ -963,6 +1066,39 @@ async function shaHit(user, t, amount, nature, ignoreArmor, card = null) {
   }
 }
 
+/* 雷击（张角）：使用或打出【闪】时，可令一名其他角色进行判定——黑桃：对其造成 2 点雷电伤害；红桃：其回复 1 点体力 */
+async function triggerLeiJi(zj) {
+  if (!zj || !zj.alive || !hasSkill(zj, '雷击') || G.over || G.frozen) return;
+  const others = othersOf(zj);
+  if (!others.length) return;
+  const use = await Bridge.askBool(zj, {
+    type: 'leiji',
+    prompt: '【雷击】：你使用/打出了【闪】，是否发动？（令一名其他角色判定：黑桃你对其造成 2 点雷电伤害；红桃其回复 1 点体力）',
+  });
+  if (!use) return;
+  const t = await Bridge.chooseTarget(zj, {
+    type: 'leiji-target', candidates: others,
+    prompt: '【雷击】：选择一名其他角色进行判定',
+  });
+  if (!t) return;
+  const r = await judgeCard(t, '雷击');
+  if (r.suit === 'spade') {
+    log(`【雷击】判定为 ${cardLabel(r)}（黑桃），${pName(zj)} 对 ${pName(t)} 造成 2 点雷电伤害。`, 'skill');
+    refresh();
+    await applyDamage(t, 2, 'thunder', zj);
+  } else if (r.suit === 'heart') {
+    if (t.hp < t.maxHp) {
+      t.hp = Math.min(t.maxHp, t.hp + 1);
+      log(`【雷击】判定为 ${cardLabel(r)}（红桃），${pName(t)} 回复 1 点体力。`, 'heal');
+    } else {
+      log(`【雷击】判定为 ${cardLabel(r)}（红桃），但 ${pName(t)} 体力已满，未生效。`, 'skill');
+    }
+    refresh();
+  } else {
+    log(`【雷击】判定为 ${cardLabel(r)}，未生效。`, 'skill');
+  }
+}
+
 /* 询问目标是否闪避：八卦阵 → 闪（无双需连续抵消两张；铁骑禁闪——手牌与八卦阵均不可；龙胆/倾国可转化） */
 async function askDodge(t, ctx) {
   const need = ctx.needShan || 1;
@@ -978,6 +1114,7 @@ async function askDodge(t, ctx) {
       if (suitColor(r) === 'red') {
         dodged++;
         log(`【八卦阵】判定为红色，视为 ${pName(t)} 打出了一张【闪】。`, 'armor');
+        await triggerLeiJi(t);   /* 雷击：视为打出【闪】时触发 */
         if (dodged >= need) return true;
         log(`【无双】：还需再抵消一张【闪】。`, 'skill');
       } else {
@@ -1017,6 +1154,7 @@ async function askDodge(t, ctx) {
     log(`${pName(t)} 使用 ${cardLabel(shan)}${asName ? `（【${asName}】当【闪】）` : ''} 抵消了【杀】。`, 'dodge');
     refresh();
     dodged++;
+    await triggerLeiJi(t);   /* 雷击：打出【闪】时触发 */
   }
   return true;
 }
@@ -1135,6 +1273,7 @@ async function resolveAOE(user, card) {
       removeCard(by, resp); toDiscard(resp, '打出', by);
       if (need === '杀') t.shaThisTurn = true;
       log(`${pName(t)} 打出 ${cardLabel(resp)}${resp.name !== need ? `（当【${need}】）` : ''}${by !== t ? `（${need === '杀' ? '激将' : '护驾'}：${pName(by)} 代打）` : ''} 响应。`, 'trick');
+      if (need === '闪' && by === t) await triggerLeiJi(t);   /* 雷击：打出【闪】响应万箭时触发 */
     } else {
       await applyDamage(t, 1, 'normal', user, { card });
     }
@@ -1296,10 +1435,16 @@ async function playCard(p, card, targets = [], extra = {}) {
   }
   if (pb.mode === 'tiesuo' && (extra || {}).tiesuoMode !== 'recast'
     && !(targets.length >= 1 && targets.length <= 2 && targets.every(t => t.alive))) return;
-  log(as
-    ? `${pName(p)} 发动【${convertSkillOf(p, card)}】，将 ${cardLabel(card)} 当【${as}】使用${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`
-    : `${pName(p)} 使用 ${cardLabel(card)}${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`, 'play');
-  Bridge.notifyPlay(p, as ? { ...card, name: as } : card);
+  const asCard = as ? { ...card, name: as } : card;   /* 转化虚拟牌：锦囊结算与无懈读条按声明名显示（蛊惑/奇袭/国色等） */
+  if (extra && extra.silent) {
+    /* 扣置技（蛊惑）：默认文案会泄露扣置牌，由调用方输出声明式日志 */
+    if (extra.asSkillName) log(`${pName(p)} 发动【${extra.asSkillName}】${extra.declared ? `，声明使用【${extra.declared}】` : ''}${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`, 'skill');
+  } else {
+    log(as
+      ? `${pName(p)} 发动【${convertSkillOf(p, card)}】，将 ${cardLabel(card)} 当【${as}】使用${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`
+      : `${pName(p)} 使用 ${cardLabel(card)}${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`, 'play');
+    Bridge.notifyPlay(p, asCard);
+  }
 
   /* 集智（黄月英）：使用普通锦囊牌时摸一张牌（铁索重铸不算使用） */
   const asName2 = as || card.name;
@@ -1310,7 +1455,7 @@ async function playCard(p, card, targets = [], extra = {}) {
     refresh();
   }
 
-  switch (as || card.name) {
+  switch (asCard.name) {
     case '杀': {
       p.shaUsed++;
       p.shaThisTurn = true;
@@ -1332,13 +1477,13 @@ async function playCard(p, card, targets = [], extra = {}) {
     }
     case '无中生有': {
       removeCard(p, card); toDiscard(card);
-      if (!(await askWuxie({ user: p, trick: card, target: p }))) drawFor(p, 2);
+      if (!(await askWuxie({ user: p, trick: asCard, trickName: as, target: p }))) drawFor(p, 2);
       break;
     }
     case '过河拆桥': {
       const t = targets[0];
       removeCard(p, card); toDiscard(card);
-      if (await askWuxie({ user: p, trick: card, target: t, trickName: as })) break;
+      if (await askWuxie({ user: p, trick: asCard, target: t, trickName: as })) break;
       const pick = await Bridge.chooseCardsFromRegions(p, {
         type: 'discardFrom', need: 1, zones: ['hand', 'weapon', 'armor', 'horses', 'judge'], owner: t,
         prompt: `弃置 ${pName(t)} 区域里的一张牌`,
@@ -1352,7 +1497,7 @@ async function playCard(p, card, targets = [], extra = {}) {
     case '顺手牵羊': {
       const t = targets[0];
       removeCard(p, card); toDiscard(card);
-      if (await askWuxie({ user: p, trick: card, target: t })) break;
+      if (await askWuxie({ user: p, trick: asCard, trickName: as, target: t })) break;
       const pick = await Bridge.chooseCardsFromRegions(p, {
         type: 'takeFrom', need: 1, zones: ['hand', 'weapon', 'armor', 'horses', 'judge'], owner: t,
         prompt: `获得 ${pName(t)} 区域里的一张牌`,
@@ -1367,7 +1512,7 @@ async function playCard(p, card, targets = [], extra = {}) {
     case '决斗': {
       const t = targets[0];
       removeCard(p, card); toDiscard(card);
-      if (!(await askWuxie({ user: p, trick: card, target: t }))) await resolveDuel(p, t, card);
+      if (!(await askWuxie({ user: p, trick: asCard, trickName: as, target: t }))) await resolveDuel(p, t, asCard);
       break;
     }
     case '借刀杀人': {
@@ -1378,23 +1523,23 @@ async function playCard(p, card, targets = [], extra = {}) {
     }
     case '南蛮入侵': case '万箭齐发': {
       removeCard(p, card); toDiscard(card);
-      await resolveAOE(p, card);
+      await resolveAOE(p, asCard);
       break;
     }
     case '桃园结义': {
       removeCard(p, card); toDiscard(card);
-      await resolveTaoYuan(p, card);
+      await resolveTaoYuan(p, asCard);
       break;
     }
     case '五谷丰登': {
       removeCard(p, card); toDiscard(card);
-      await resolveWuGu(p, card);
+      await resolveWuGu(p, asCard);
       break;
     }
     case '火攻': {
       const t = targets[0];
       removeCard(p, card); toDiscard(card);
-      await resolveHuoGong(p, card, t);
+      await resolveHuoGong(p, asCard, t);
       break;
     }
     case '铁索连环': {
@@ -1402,8 +1547,8 @@ async function playCard(p, card, targets = [], extra = {}) {
       break;
     }
     case '乐不思蜀': case '兵粮寸断': case '闪电': {
-      const t = card.name === '闪电' ? p : targets[0];
-      await placeDelayed(p, card, t);
+      const t = asCard.name === '闪电' ? p : targets[0];
+      await placeDelayed(p, asCard, t);
       break;
     }
     default: {
@@ -1435,6 +1580,122 @@ function equipTo(p, card) {
   p.equips[slot] = card;
   log(`${pName(p)} 装备了 ${cardLabel(card)}。`, 'equip');
   refresh();
+}
+
+/* 神速（夏侯渊）：以此法跳过阶段后，视为使用一张无距离限制的【杀】（不计入出杀次数） */
+async function doShenSuSha(p) {
+  if (!p || !p.alive || G.over) return;
+  const t = await Bridge.chooseTarget(p, {
+    type: 'shensu-target', candidates: othersOf(p),
+    prompt: '【神速】：视为对一名其他角色使用【杀】（无距离限制，取消则放弃）',
+  });
+  if (!t) return;
+  const vSha = { uid: -2, name: '杀', suit: null, rank: 0, pack: 'std', cat: 'basic', nature: 'normal', equipSub: null, range: null };
+  log(`${pName(p)} 视为对 ${pName(t)} 使用了一张【杀】（神速）。`, 'skill');
+  refresh();
+  await useSha(p, vSha, [t], { drunk: p.drunk });
+}
+
+/* 神速（夏侯渊）选项二：弃置一张装备区里的牌并跳过出牌阶段，视为使用一张无距离限制的【杀】
+ * 返回 true 表示已发动（调用方应结束出牌阶段）；本地人类由 runSkill 结束，host 由 execSkillAct 返回值结束 */
+async function doShenSu(p) {
+  if (!hasSkill(p, '神速') || p.shenSuDiscard || !p.alive || G.over) return false;
+  if (!(p.equips.weapon || p.equips.armor || p.equips.horseP || p.equips.horseM)) return false;
+  const use = await Bridge.askBool(p, {
+    type: 'shensu-discard',
+    prompt: '【神速】：是否弃置一张装备区里的牌并跳过出牌阶段，视为使用一张无距离限制的【杀】？',
+  });
+  if (!use) return false;
+  const eq = await Bridge.chooseCardsFromRegions(p, {
+    type: 'shensu-discard', need: 1, zones: ['weapon', 'armor', 'horses'], owner: p,
+    prompt: '【神速】：请弃置一张装备区里的牌',
+  });
+  if (!eq || !eq.length) return false;
+  eq.forEach(c => { removeCard(p, c); toDiscard(c, '神速', p); });
+  p.shenSuDiscard = true;
+  log(`${pName(p)} 发动【神速】，弃置 ${cardLabel(eq[0])} 并跳过出牌阶段。`, 'skill');
+  refresh();
+  await doShenSuSha(p);
+  return true;
+}
+
+/* 蛊惑（于吉）：出牌阶段扣置一张手牌，声明一张基本牌或普通锦囊使用；其他角色依次选择是否质疑：
+ * 无人质疑按声明生效；有人质疑则亮出扣置牌——与声明同名则质疑者各失去 1 点体力且此牌生效，否则质疑者各摸一张牌且此牌作废 */
+async function doGuHuo(p) {
+  if (!hasSkill(p, '蛊惑') || !p.alive || G.over || !p.hand.length) return false;
+  const opts = GUHUO_DECL.filter(n => playabilityOf(p, n).ok);
+  if (!opts.length) return false;
+  const pick = await Bridge.chooseHandCard(p, {
+    type: 'guhuo-pick', matches: p.hand.slice(),
+    prompt: '【蛊惑】：请选择一张手牌扣置（取消则放弃发动）',
+  });
+  if (!pick) return false;
+  const declared = await Bridge.chooseChoice(p, {
+    title: '【蛊惑】：声明使用',
+    prompt: '扣置一张手牌，声明将其当哪张牌使用？',
+    options: opts.map(n => ({ label: `【${n}】`, value: n })),
+  });
+  if (!declared || !GUHUO_DECL.includes(declared)) return false;
+  return await doGuHuoResolve(p, pick.uid, declared);
+}
+
+/* 蛊惑声明后结算：目标选择 → 质疑链 → 按真假结算（单机与联机 host 共用；扣置牌仅在亮出时公开） */
+async function doGuHuoResolve(p, pickUid, declared) {
+  const card = p.hand.find(c => c.uid === pickUid);
+  if (!card || !p.alive || G.over || !GUHUO_DECL.includes(declared)) return false;
+  const pb = playabilityOf(p, declared, card);
+  if (!pb.ok) return false;
+  let targets = [];
+  if (pb.mode === 'targets') {
+    let ts = await Bridge.chooseTarget(p, {
+      type: 'guhuo-target', candidates: pb.candidates, multi: pb.max || 1,
+      prompt: `【蛊惑】：选择【${declared}】的目标`,
+    });
+    if (!ts) return false;
+    ts = Array.isArray(ts) ? ts : [ts];
+    if (!ts.length || !ts.every(t => t.alive)) return false;
+    targets = ts;
+  }
+  log(`${pName(p)} 发动【蛊惑】，扣置一张手牌，声明使用【${declared}】${targets.length ? ' → ' + targets.map(t => pName(t)).join('、') : ''}。`, 'skill');
+  refresh();
+  await delay(500);
+  /* 质疑链：其余角色依次选择是否质疑 */
+  const challengers = [];
+  for (const q of ccwFrom(p)) {
+    if (q === p || !q.alive || G.over) continue;
+    const ch = await Bridge.askBool(q, {
+      type: 'guhuo-query', by: p, declared,
+      prompt: `${pName(p)} 声明使用【${declared}】${targets.length ? `，目标 ${targets.map(t => pName(t)).join('、')}` : ''}。是否质疑？（质疑后亮出扣置牌）`,
+    });
+    if (ch) challengers.push(q);
+  }
+  const real = card.name === declared;
+  if (!challengers.length) {
+    log(`无人质疑【蛊惑】，按 ${pName(p)} 所述生效。`, 'skill');
+    await playCard(p, card, targets, { asOverride: declared, silent: true, asSkillName: '蛊惑', declared });
+    return true;
+  }
+  log(`【蛊惑】被质疑，${pName(p)} 亮出扣置的牌：${cardLabel(card)}（声明【${declared}】）。`, 'skill');
+  refresh();
+  await delay(600);
+  if (real) {
+    for (const q of challengers) {
+      log(`${pName(q)} 质疑失败，失去 1 点体力。`, 'skill');
+      await loseHp(q, 1);
+    }
+    log(`【蛊惑】确为真牌【${declared}】，此牌生效。`, 'skill');
+    await playCard(p, card, targets, { asOverride: declared, silent: true, asSkillName: '蛊惑', declared });
+    return true;
+  }
+  removeCard(p, card);
+  toDiscard(card, '蛊惑', p);
+  log(`【蛊惑】为假：${pName(p)} 的扣置牌置入弃牌堆，此牌作废。`, 'skill');
+  for (const q of challengers) {
+    drawFor(q, 1, true);
+    log(`${pName(q)} 质疑成功，摸一张牌。`, 'skill');
+  }
+  refresh();
+  return true;
 }
 
 /* ------------------------- 回合流程 ------------------------- */
@@ -1688,6 +1949,10 @@ function activeSkillsOf(p) {
   if (hasSkill(p, '仁德') && p.hand.length && othersOf(p).length) list.push('仁德');
   /* 奇袭（甘宁）：主动技按钮——有黑色手牌且场上有可拆目标时可用（选黑牌→选目标→当过河拆桥） */
   if (hasSkill(p, '奇袭') && p.hand.some(c => suitColor(c) === 'black') && playabilityOf(p, '过河拆桥').ok) list.push('奇袭');
+  /* 神速（夏侯渊）：出牌阶段按钮——选项二（弃装备牌跳过出牌阶段）每回限一次且有装备牌时可用（选项一在摸牌阶段询问） */
+  if (hasSkill(p, '神速') && !p.shenSuDiscard && (p.equips.weapon || p.equips.armor || p.equips.horseP || p.equips.horseM)) list.push('神速');
+  /* 蛊惑（于吉）：主动技按钮——有手牌且声明列表中有当前可用的牌 */
+  if (hasSkill(p, '蛊惑') && p.hand.length && GUHUO_DECL.some(n => playabilityOf(p, n).ok)) list.push('蛊惑');
   return list;
 }
 
@@ -1698,12 +1963,22 @@ async function playerTurn(p) {
   p.shaThisTurn = false; p.bareCloth = false;   /* 武将回合标记：克己/裸衣 */
   p.zhiHengUsed = false; p.qingNangUsed = false; p.jieYinUsed = false;
   p.liJianUsed = false; p.fanJianUsed = false; p.rendeCount = 0; p.rendeHealed = false;
+  p.shenSuSkip = false; p.shenSuDiscard = false;   /* 武将回合标记：神速两项各限一次 */
   p.wangzunMark = false;   /* 武将回合标记：妄尊（袁术令主公手牌上限-1）/ 主动技限一次 */
   G.phase = '准备阶段';
   log(`── ${pName(p)} 的回合 ──`, 'turn');
   Bridge.setPhase(`${pName(p)} · 准备阶段`);
   refresh();
   await delay(400);
+  /* 据守（曹仁）：翻面状态的角色跳过此回合并翻回正面 */
+  if (p.facedown) {
+    p.facedown = false;
+    log(`${pName(p)} 因翻面跳过此回合，翻回正面。`, 'skip');
+    Bridge.setPhase(`${pName(p)} · 翻面跳过`);
+    refresh();
+    await delay(600);
+    return;
+  }
 
   /* 妄尊（袁术）：主公的准备阶段，摸一张牌，本回合主公手牌上限-1 */
   if (p.identity === 'zhu' && !G.over && p.alive) {
@@ -1769,6 +2044,19 @@ async function playerTurn(p) {
   await delay(300);
 
   G.phase = '摸牌阶段';
+  /* 神速（夏侯渊）选项一：跳过摸牌阶段，视为使用一张无距离限制的【杀】 */
+  if (hasSkill(p, '神速') && !p.shenSuSkip && !p.skipDraw && !G.fast && p.alive && !G.over) {
+    const use = await Bridge.askBool(p, {
+      type: 'shensu-draw',
+      prompt: '【神速】：是否跳过摸牌阶段，视为使用一张无距离限制的【杀】？',
+    });
+    if (use) {
+      p.shenSuSkip = true;
+      p.skipDraw = true;
+      log(`${pName(p)} 发动【神速】，跳过摸牌阶段。`, 'skill');
+      await doShenSuSha(p);
+    }
+  }
   if (p.skipDraw) {
     log(`${pName(p)} 跳过摸牌阶段。`, 'skip');
     Bridge.setPhase(`${pName(p)} · 跳过摸牌`);
@@ -1878,6 +2166,19 @@ async function playerTurn(p) {
     if (use) {
       drawFor(p, 1, true);
       log(`${pName(p)} 发动【闭月】，摸一张牌。`, 'skill');
+      refresh();
+    }
+  }
+  /* 据守（曹仁）：结束阶段可摸三张牌并翻面（下回合被跳过） */
+  if (hasSkill(p, '据守') && p.alive && !G.over && !G.frozen && !G.fast) {
+    const use = await Bridge.askBool(p, {
+      type: 'jushou',
+      prompt: '【据守】：是否摸三张牌并翻面？（翻面：跳过你的下一个回合）',
+    });
+    if (use) {
+      const got = drawFor(p, 3, true);
+      p.facedown = true;
+      log(`${pName(p)} 发动【据守】，摸 ${got.length} 张牌并翻面（下回合跳过）。`, 'skill');
       refresh();
     }
   }

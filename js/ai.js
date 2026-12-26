@@ -90,6 +90,13 @@ const AI = {
         const t = alivePlayers().filter(q => q !== p && (isAlly(p, q) || q.identity === 'zhu'))[0];
         if (t) used = await doRenDe(p, t) || used;   /* 送牌回血 */
       }
+      if (!used && skills.includes('神速') && p.hp >= 2 && Math.random() < 0.35)
+        used = await doShenSu(p) || used;   /* 神速选项二：弃次要装备换杀并跳过出牌（askBool 再把关） */
+      if (!used && skills.includes('蛊惑') && p.hp < p.maxHp && p.hand.length >= 2 && Math.random() < 0.5) {
+        /* 真蛊惑：扣置与声明同名的牌，敢于质疑者失去体力 */
+        const c = p.hand.find(x => GUHUO_DECL.includes(x.name) && x.name !== '桃' && playabilityOf(p, x.name).ok);
+        if (c) used = await doGuHuoResolve(p, c.uid, c.name) || used;
+      }
       if (!used) break;
       await delay(500);
     }
@@ -382,6 +389,31 @@ const AI = {
       case 'tuxi': return p.hand.length <= 2 || alivePlayers().some(q => q !== p && !isAlly(p, q) && q.hand.length >= 3);   /* 突袭：拆敌牌差 */
       case 'liuli': return p.hand.length >= 2 && !isAlly(p, ctx.user);   /* 流离：有牌可弃且非友方杀才转移 */
       case 'biyue': return true;                     /* 闭月：白摸一张 */
+      case 'tianxiang':
+        /* 天香：非友方造成的大伤害或残血时转移给他人（对方摸一张牌可接受），需有红桃/红颜黑桃手牌 */
+        return !!ctx.source && !isAlly(p, ctx.source) && (p.hp <= 1 || ctx.amount >= 2)
+          && p.hand.some(c => c.suit === 'heart' || c.suit === 'spade');
+      case 'leiji':
+        /* 雷击：免费判定，体力健康或场上有残血时发动 */
+        return p.hp >= 2 || alivePlayers().some(q => q !== p && q.hp < q.maxHp);
+      case 'guidao':
+        /* 鬼道：有黑色手牌时适度改判（闪电/乐不思蜀等关键判定改向有利） */
+        return Math.random() < 0.6;
+      case 'jushou':
+        /* 据守：体力健康且手牌紧时摸三张换跳过一回合 */
+        return p.hp >= 2 && p.hand.length <= 2;
+      case 'shensu-draw':
+        /* 神速选项一：手牌充裕时跳摸牌换杀 */
+        return p.hand.length >= 3;
+      case 'shensu-discard':
+        /* 神速选项二：体力健康才弃装备换杀（具体弃哪张由区域选牌决策） */
+        return p.hp >= 2;
+      case 'guhuo-query': {
+        /* 质疑：声明高价值牌（桃/无中生有）时适度质疑；残血不冒险 */
+        if (p.hp <= 1) return false;
+        if (ctx.declared === '桃' || ctx.declared === '无中生有') return Math.random() < 0.4;
+        return Math.random() < 0.2;
+      }
       default: return false;
     }
   },
@@ -480,6 +512,12 @@ const AI = {
       const pool = diff.length ? diff : p.hand;
       return pool.slice().sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
     }
+    if (ctx.type === 'tianxiang-pick' || ctx.type === 'guidao-pick' || ctx.type === 'guhuo-pick') {
+      /* 天香弃牌/鬼道改判/蛊惑扣牌：候选中选价值最低（蛊惑避开桃） */
+      const pool = (ctx.matches || []).slice();
+      const avoid = pool.filter(c => c.name !== '桃');
+      return (avoid.length ? avoid : pool).sort((a, b) => this.cardValue(a, p) - this.cardValue(b, p))[0] || null;
+    }
     return null;
   },
 
@@ -563,6 +601,12 @@ const AI = {
       /* 青囊：优先残血的自己/友方 */
       const pool = cands.filter(q => q === p || isAlly(p, q) || q.hp <= 2);
       return (pool.length ? pool : cands).sort((a, b) => (a === p ? 9 : a.hp) - (b === p ? 9 : b.hp))[0];
+    }
+    if (ctx.type === 'tianxiang-to') {
+      /* 天香：优先体力充裕的友方代伤（其摸一张牌），否则转给伤害来源以外的角色 */
+      const friend = cands.filter(q => isAlly(p, q) && q.hp >= 2).sort((a, b) => b.hp - a.hp)[0];
+      if (friend) return friend;
+      return cands.filter(q => q !== ctx.source)[0] || cands[0];
     }
     if (ctx.type === 'fanjian-target' || ctx.type === 'lijian-a' || ctx.type === 'lijian-b' || ctx.type === 'liuli-target') {
       /* 输出/转移类：优先非友方 */

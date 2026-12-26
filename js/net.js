@@ -420,7 +420,9 @@ const Net = {
       you: youIdx,
       players: G.players.map(p => ({
         idx: p.idx, name: p.name, hp: p.hp, maxHp: p.maxHp, alive: p.alive,
-        revealed: p.revealed, chained: p.chained,
+        revealed: p.revealed, chained: p.chained, facedown: !!p.facedown,
+        buqu: Array.isArray(p.buqu) ? p.buqu : [],
+        shenSuSkip: !!p.shenSuSkip, shenSuDiscard: !!p.shenSuDiscard,
         identity: (p.revealed || p.idx === youIdx) ? p.identity : null,
         heroId: p.heroId || null,
         handCount: p.hand.length,
@@ -529,7 +531,11 @@ const Net = {
         self._pendingPlay = null;
         if (!act || act.end) break;
         if (act.sheMao) { await self.execSheMaoAct(p, act, conn); continue; }
-        if (act.skill) { await self.execSkillAct(p, act, conn); continue; }   /* 远程主动技请求 */
+        if (act.skill) {
+          const ended = await self.execSkillAct(p, act, conn);   /* 远程主动技请求；神速选项二返回 true = 跳过出牌阶段 */
+          if (ended) break;
+          continue;
+        }
         /* 手牌或装备区（奇袭：装备区黑色牌当拆桥）中查找该 uid */
         const card = p.hand.find(c => c.uid === act.card)
           || [p.equips.weapon, p.equips.armor, p.equips.horseP, p.equips.horseM].find(c => c && c.uid === act.card);
@@ -586,13 +592,15 @@ const Net = {
   async execSkillAct(p, act, conn) {
     const name = act.skill;
     const fn = { '制衡': doZhiHeng, '苦肉': doKuRou, '青囊': doQingNang, '结姻': doJieYin,
-      '离间': doLiJian, '反间': doFanJian, '仁德': doRenDe }[name];
+      '离间': doLiJian, '反间': doFanJian, '仁德': doRenDe,
+      '神速': doShenSu, '蛊惑': doGuHuo }[name];
     if (!fn || !activeSkillsOf(p).includes(name)) {   /* activeSkillsOf 校验 used/手牌/目标条件，防连点与伪造请求 */
       if (conn && conn.open) conn.send({ t: 'toast', text: `【${name}】当前不可发动` });
-      return;
+      return false;
     }
-    await fn(p);
+    const ended = await fn(p);
     this.broadcastSnap();   /* 立即同步 used 标记/手牌变化，避免客户端按钮状态滞后 */
+    return ended === true;   /* 神速选项二返回 true：host 结束该玩家的出牌阶段 */
   },
 
   /* ============================ client：加入与镜像 ============================ */
@@ -686,7 +694,8 @@ const Net = {
       const old = prev && prev[i] && prev[i].idx === pd.idx ? prev[i] : null;
       const q = old || {
         idx: pd.idx, name: pd.name, heroId: pd.heroId || null,
-        judgments: [], chained: false, hand: [],
+        judgments: [], chained: false, facedown: false, buqu: [],
+        shenSuSkip: false, shenSuDiscard: false, hand: [],
         equips: { weapon: null, armor: null, horseP: null, horseM: null },
         shaUsed: 0, drunk: false, drunkUsed: false,
         skipDraw: false, skipPlay: false, firstDrawDone: false,
@@ -695,6 +704,8 @@ const Net = {
       q.heroId = pd.heroId || null;   /* 武将名（座位框/日志以武将名称呼） */
       q.identity = pd.identity; q.revealed = pd.revealed;
       q.maxHp = pd.maxHp; q.hp = pd.hp; q.alive = pd.alive; q.chained = pd.chained;
+      q.facedown = !!pd.facedown; q.buqu = Array.isArray(pd.buqu) ? pd.buqu : [];
+      q.shenSuSkip = !!pd.shenSuSkip; q.shenSuDiscard = !!pd.shenSuDiscard;
       q.handCount = pd.handCount;
       q.hand = (pd.hand || []).map(d => ({ ...d }));
       q.judgments = pd.judgments.map(d => ({ ...d }));
@@ -769,6 +780,7 @@ const Net = {
           case 'pool': value = await this.uiChoosePool(msg); break;
           case 'target': value = await this.uiAskTarget(msg); break;
           case 'suit': value = await this.uiAskSuit(msg); break;
+          case 'choices': value = await this.uiAskChoices(msg); break;
           case 'guanxing': value = await this.uiGuanXing(msg); break;
         }
       } catch (e) { console.error(e); value = null; }
@@ -798,6 +810,13 @@ const Net = {
       tuxi: { title: '【突袭】', yes: '放弃摸牌，改为获得手牌', no: '正常摸牌' },
       liuli: { title: '【流离】', yes: '弃牌转移【杀】', no: '不转移' },
       biyue: { title: '【闭月】', yes: '摸一张牌', no: '不发动' },
+      tianxiang: { title: '【天香】', yes: '弃红桃手牌，转移伤害', no: '不发动' },
+      leiji: { title: '【雷击】', yes: '发动（令一名其他角色判定）', no: '不发动' },
+      guidao: { title: '【鬼道】', yes: '打出黑色手牌代替判定牌', no: '不发动' },
+      jushou: { title: '【据守】', yes: '摸三张牌并翻面（下回合跳过）', no: '不发动' },
+      'shensu-draw': { title: '【神速】', yes: '跳过摸牌阶段，视为使用【杀】', no: '正常摸牌' },
+      'shensu-discard': { title: '【神速】', yes: '弃装备牌并跳过出牌阶段', no: '不发动' },
+      'guhuo-query': { title: '【蛊惑】质疑', yes: '质疑（亮出扣置牌）', no: '不质疑' },
     };
     const l = labels[msg.type] || { title: msg.prompt, yes: '确认', no: '取消' };
     return await showModal({
@@ -828,6 +847,15 @@ const Net = {
         { label: '♣ 梅花', value: 'club' },
         { label: '♦ 方块', value: 'diamond' },
       ],
+    });
+  },
+
+  /* 通用多选弹窗（蛊惑声明等）：host 下发 options，本端 showModal 后回传 value */
+  async uiAskChoices(msg) {
+    const buttons = (msg.options || []).map(o => ({ label: o.label, value: o.value }));
+    return await showModal({
+      title: msg.title || '请选择', prompt: msg.prompt || '',
+      buttons,
     });
   },
 
